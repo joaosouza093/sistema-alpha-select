@@ -6,9 +6,10 @@ import type { AdmissionData, Candidate, DocumentRow, MessageLogRow, Page, Proces
 import { useAuth } from '../../auth/AuthContext';
 import {
   Alert, Button, ConfirmDialog, DecisionBadge, Empty, ErrorState, Loading, Modal, PageHeader, SelectField, StatusBadge,
-  Tabs, TextField, usePageTitle, useToast,
+  Tabs, TextArea, TextField, usePageTitle, useToast,
 } from '../../components/ui';
 import { DocumentPreview } from '../../components/DocumentPreview';
+import { FeedbackPanel } from './CandidateFeedbackPanel';
 import { fmtCpf, maritalLabel, sexLabel, docKindLabel, educationLabel, educationStatusLabel, fmtCep, fmtDateTime, fmtDay, fmtMoney, fmtPhone, fmtSize, templateLabel } from '../../lib/format';
 
 type Tab = 'dados' | 'participacoes' | 'documentos';
@@ -24,7 +25,9 @@ export function CandidatePage() {
   usePageTitle('Candidato');
   const { id } = useParams<{ id: string }>();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('aba') as Tab) || 'dados';
+  const { isAnRecruiter } = useAuth();
+  const requestedTab = (params.get('aba') as Tab) || 'dados';
+  const tab = isAnRecruiter && requestedTab === 'participacoes' ? 'dados' : requestedTab;
   const q = useQuery({ queryKey: ['candidate', id], queryFn: () => api.get<Candidate>(`/api/candidates/${id}`) });
 
   if (q.isLoading) return <Loading />;
@@ -36,11 +39,11 @@ export function CandidatePage() {
       <PageHeader
         breadcrumb={<Link to="/candidatos">Candidatos</Link>}
         title={c.fullName}
-        subtitle={c.archivedAt ? <span className="badge">Arquivado em {fmtDateTime(c.archivedAt)}</span> : 'Cadastro interno — não visível aos clientes'}
+        subtitle={isAnRecruiter ? 'Ficha do candidato no seu escopo.' : c.archivedAt ? <span className="badge">Arquivado em {fmtDateTime(c.archivedAt)}</span> : 'Cadastro interno — não visível aos clientes'}
         actions={<Link to={`/candidatos/${c.id}/editar`} className="btn">Editar cadastro</Link>}
       />
       <Tabs label="Seções do candidato" value={tab} onChange={(t) => setParams({ aba: t }, { replace: true })}
-        tabs={[{ id: 'dados', label: 'Dados' }, { id: 'participacoes', label: `Processos (${c.applications.length})` }, { id: 'documentos', label: `Documentos (${c.documents.length})` }]} />
+        tabs={[{ id: 'dados', label: 'Dados' }, ...(!isAnRecruiter ? [{ id: 'participacoes' as const, label: `Processos (${c.applications.length})` }] : []), { id: 'documentos', label: `Documentos (${c.documents.length})` }]} />
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'dados' && <DataTab c={c} />}
         {tab === 'participacoes' && <ApplicationsTab c={c} />}
@@ -51,7 +54,7 @@ export function CandidatePage() {
 }
 
 function DataTab({ c }: { c: Candidate }) {
-  const { isAdmin } = useAuth();
+  const { isAdmin, isAnRecruiter } = useAuth();
   const qc = useQueryClient();
   const nav = useNavigate();
   const toast = useToast();
@@ -80,6 +83,26 @@ function DataTab({ c }: { c: Candidate }) {
       setBusy(false);
     }
   };
+
+  if (isAnRecruiter) {
+    return (
+      <div className="stack">
+        <section className="card">
+          <div className="card-header"><h2>Dados básicos</h2></div>
+          <div className="card-body">
+            <dl className="dl">
+              <dt>Nome</dt><dd>{c.fullName}</dd>
+              <dt>E-mail</dt><dd>{c.email ?? '—'}</dd>
+              <dt>Telefone</dt><dd>{fmtPhone(c.phone)}</dd>
+              <dt>Cadastrado em</dt><dd>{fmtDateTime(c.createdAt)}</dd>
+              <dt>Última atualização</dt><dd>{fmtDateTime(c.updatedAt)}</dd>
+            </dl>
+          </div>
+        </section>
+        <FeedbackPanel candidateId={c.id} />
+      </div>
+    );
+  }
 
   return (
     <div className="stack">
@@ -114,6 +137,7 @@ function DataTab({ c }: { c: Candidate }) {
           </dl>
         </div>
       </section>
+      <FeedbackPanel candidateId={c.id} />
       <AdmissionPanel candidateId={c.id} />
       <MessagesCard candidateId={c.id} />
       <section className="card">
@@ -214,11 +238,12 @@ function AddToProcessModal({ c, onClose }: { c: Candidate; onClose: () => void }
 // ------------------------------------------------------------------ documentos
 
 function DocumentsTab({ c, initialApp }: { c: Candidate; initialApp: string | null }) {
-  const { user, isAdmin, maxUploadMb } = useAuth();
+  const { user, isAdmin, isAnRecruiter, maxUploadMb } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<keyof typeof docKindLabel>('curriculo');
+  const availableKinds = isAnRecruiter ? ['curriculo', 'antecedentes_criminais'] as const : Object.keys(docKindLabel) as (keyof typeof docKindLabel)[];
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [preview, setPreview] = useState<DocumentRow | null>(null);
@@ -283,7 +308,7 @@ function DocumentsTab({ c, initialApp }: { c: Candidate; initialApp: string | nu
         <div className="card-body stack">
           <div className="grid grid-3">
             <SelectField label="Tipo" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-              {Object.entries(docKindLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {availableKinds.map((k) => <option key={k} value={k}>{docKindLabel[k]}</option>)}
             </SelectField>
             <div className="field" style={{ gridColumn: 'span 2' }}>
               <label htmlFor="file-input">Arquivo</label>
@@ -291,6 +316,7 @@ function DocumentsTab({ c, initialApp }: { c: Candidate; initialApp: string | nu
               <span id="file-hint" className="hint">PDF, DOC, DOCX, ODT, PNG ou JPG, até {maxUploadMb} MB. O conteúdo é conferido no servidor. Não há verificação antivírus nesta versão.</span>
             </div>
           </div>
+          {isAnRecruiter && <p className="muted small" style={{ margin: 0 }}>Os antecedentes criminais permanecem privados e não podem ser compartilhados com clientes.</p>}
           {uploadError && <Alert>{uploadError}</Alert>}
           <div className="form-actions"><Button variant="primary" onClick={doUpload} loading={uploading}>Enviar</Button></div>
         </div>

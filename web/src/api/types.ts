@@ -1,4 +1,4 @@
-export type UserKind = 'alpha_admin' | 'alpha_staff' | 'client_user' | 'client_manager';
+export type UserKind = 'alpha_admin' | 'alpha_staff' | 'an_recruiter' | 'client_user' | 'client_manager';
 export type ProcessStatus = 'em_andamento' | 'concluido' | 'arquivado';
 export type Decision = 'pendente' | 'aprovado' | 'reprovado' | 'desistiu';
 export type Visibility = 'internal' | 'shared';

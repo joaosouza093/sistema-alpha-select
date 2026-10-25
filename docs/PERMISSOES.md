@@ -53,6 +53,25 @@ Legenda: ✅ permitido · ❌ negado · 🔸 somente com vínculo ao processo ·
 | Eliminar candidato definitivamente | ✅ | ❌ | ❌ | ❌ |
 | Consultar auditoria | ✅ | ❌ | ❌ | ❌ |
 
+## Perfil Administrador AN (Recrutador)
+
+O papel `an_recruiter` é separado de `alpha_staff` e não faz parte de `app.is_alpha()`. Neste repositório, **Administrador Alpha Select (`alpha_admin`) corresponde ao administrador master** e é o único papel que pode convidar, reclassificar ou desativar usuários AN.
+
+| Ação | Administrador AN |
+| --- | --- |
+| Cadastrar/editar nome, e-mail e telefone de candidatos próprios | ✅ |
+| Ver candidato cadastrado por outro usuário | ❌ |
+| Ver pretensão salarial, observações internas ou dados de admissão | ❌ |
+| Anexar/visualizar/baixar currículo e antecedentes do candidato próprio | ✅ |
+| Anexar outras categorias de documento | ❌ |
+| Compartilhar antecedentes criminais com clientes | ❌ — também bloqueado no banco |
+| Registrar feedback do recrutador em histórico separado | ✅; Alpha autorizado também pode consultar |
+| Ver processos, participações, etapas, comentários ou nomes de clientes | ❌ |
+| Ver custos, cobranças, contratos, financeiro, relatórios ou auditoria | ❌ |
+| Convidar/alterar usuários, empresas ou permissões | ❌ |
+
+O escopo do candidato é determinado no banco (`candidates.created_by = app.uid()`), nunca por um ID autorizado pelo navegador. A API AN usa uma allowlist de endpoints pessoais, candidatos e documentos. O feedback fica separado das observações internas, e a auditoria registra a operação sem incluir texto de feedback ou dados do candidato.
+
 ## Regras adicionais
 
 - Usuário de cliente só pode ser vinculado a processos da própria empresa (gatilho no banco).

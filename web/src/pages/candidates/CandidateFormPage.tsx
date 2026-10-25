@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
 import type { Candidate } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
 import { ProfileFields, emptyProfile, profileFrom, profilePayload, type ProfileValues } from '../../components/ProfileFields';
 import { Alert, Button, ErrorState, Loading, PageHeader, TextArea, TextField, fieldErrors, usePageTitle, useToast } from '../../components/ui';
 
@@ -18,6 +19,7 @@ export function CandidateFormPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
+  const { isAnRecruiter } = useAuth();
   const existing = useQuery({ queryKey: ['candidate', id], queryFn: () => api.get<Candidate>(`/api/candidates/${id}`), enabled: editing });
 
   const [fullName, setFullName] = useState('');
@@ -27,7 +29,7 @@ export function CandidateFormPage() {
   const [notes, setNotes] = useState('');
   const [profile, setProfile] = useState<ProfileValues>(emptyProfile);
   const [tags, setTags] = useState('');
-  const tagList = useQuery({ queryKey: ['candidate-tags'], queryFn: () => api.get<{ items: { tag: string; count: number }[] }>('/api/candidates/tags') });
+  const tagList = useQuery({ queryKey: ['candidate-tags'], queryFn: () => api.get<{ items: { tag: string; count: number }[] }>('/api/candidates/tags'), enabled: !isAnRecruiter });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dup, setDup] = useState<Dup | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,10 +61,12 @@ export function CandidateFormPage() {
     e.preventDefault();
     setBusy(true);
     setErrors({});
-    const payload = {
-      fullName, email: email || null, phone: phone || null, salaryExpectation: salary || null, notes: notes || null,
-      ...profilePayload(profile), tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
-    };
+    const payload = isAnRecruiter
+      ? { fullName, email: email || null, phone: phone || null }
+      : {
+          fullName, email: email || null, phone: phone || null, salaryExpectation: salary || null, notes: notes || null,
+          ...profilePayload(profile), tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
+        };
     try {
       if (editing) {
         await api.patch(`/api/candidates/${id}`, { ...payload, expectedVersion: existing.data!.version });
@@ -92,21 +96,23 @@ export function CandidateFormPage() {
   return (
     <>
       <PageHeader breadcrumb={<Link to="/candidatos">Candidatos</Link>} title={editing ? 'Editar candidato' : 'Cadastrar candidato'}
-        subtitle="Colete apenas os dados necessários ao processo seletivo." />
+        subtitle={isAnRecruiter ? 'Cadastre os dados básicos do candidato. Currículo e antecedentes podem ser anexados na ficha.' : 'Colete apenas os dados necessários ao processo seletivo.'} />
       <form className="card" onSubmit={(e) => submit(e)} noValidate>
         <div className="card-body stack">
           <TextField label="Nome completo" value={fullName} onChange={(e) => setFullName(e.target.value)} error={errors.fullName} maxLength={160} required autoComplete="off" />
-          <div className="grid grid-3">
+          <div className={isAnRecruiter ? 'grid grid-2' : 'grid grid-3'}>
             <TextField label="E-mail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={checkDup} error={errors.email} autoComplete="off" />
             <TextField label="Telefone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={checkDup} error={errors.phone} hint="Ex.: (11) 91234-5678" autoComplete="off" />
-            <TextField label="Pretensão salarial (R$)" inputMode="decimal" value={salary} onChange={(e) => setSalary(e.target.value)} error={errors.salaryExpectation} hint="Ex.: 7.500,00" autoComplete="off" />
+            {!isAnRecruiter && <TextField label="Pretensão salarial (R$)" inputMode="decimal" value={salary} onChange={(e) => setSalary(e.target.value)} error={errors.salaryExpectation} hint="Ex.: 7.500,00" autoComplete="off" />}
           </div>
-          <ProfileFields value={profile} onChange={setProfile} errors={errors} />
-          <TextField label="Etiquetas" value={tags} onChange={(e) => setTags(e.target.value)} list="tag-suggestions" error={errors.tags}
-            hint="Separe por vírgula. Ex.: inglês fluente, react, liderança. Servem para filtrar o banco de talentos." />
-          <datalist id="tag-suggestions">{tagList.data?.items.map((t) => <option key={t.tag} value={t.tag} />)}</datalist>
-          <TextArea label="Observações internas" value={notes} onChange={(e) => setNotes(e.target.value)} error={errors.notes} maxLength={10000}
-            hint="Visíveis somente à equipe da Alpha Select. Nunca são compartilhadas com clientes." />
+          {!isAnRecruiter && <ProfileFields value={profile} onChange={setProfile} errors={errors} />}
+          {!isAnRecruiter && <>
+            <TextField label="Etiquetas" value={tags} onChange={(e) => setTags(e.target.value)} list="tag-suggestions" error={errors.tags}
+              hint="Separe por vírgula. Ex.: inglês fluente, react, liderança. Servem para filtrar o banco de talentos." />
+            <datalist id="tag-suggestions">{tagList.data?.items.map((t) => <option key={t.tag} value={t.tag} />)}</datalist>
+            <TextArea label="Observações internas" value={notes} onChange={(e) => setNotes(e.target.value)} error={errors.notes} maxLength={10000}
+              hint="Visíveis somente à equipe da Alpha Select. Nunca são compartilhadas com clientes." />
+          </>}
           {dup && (
             <Alert kind="warning">
               <strong>Possível duplicidade.</strong>{' '}

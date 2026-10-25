@@ -37,13 +37,13 @@ import { AuditPage } from './pages/admin/AuditPage';
 import { AccountPage } from './pages/AccountPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
-function RequireAuth({ children, alpha, admin, client }: { children: ReactNode; alpha?: boolean; admin?: boolean; client?: boolean }) {
-  const { user, loading, isAlpha, isAdmin } = useAuth();
+function RequireAuth({ children, alpha, admin, client, candidateAccess, notAn }: { children: ReactNode; alpha?: boolean; admin?: boolean; client?: boolean; candidateAccess?: boolean; notAn?: boolean }) {
+  const { user, loading, isAlpha, isAdmin, isAnRecruiter } = useAuth();
   const loc = useLocation();
   if (loading) return <Loading />;
   if (!user) return <Navigate to="/entrar" replace state={{ from: loc.pathname }} />;
   // Proteção de interface apenas; a autorização efetiva é feita no servidor e no banco.
-  if ((admin && !isAdmin) || (alpha && !isAlpha) || (client && isAlpha)) return <NotFoundPage />;
+  if ((admin && !isAdmin) || (alpha && !isAlpha) || (client && isAlpha) || (candidateAccess && !isAlpha && !isAnRecruiter) || (notAn && isAnRecruiter)) return <NotFoundPage />;
   return <>{children}</>;
 }
 
@@ -69,14 +69,14 @@ export function App() {
         }
       >
         <Route index element={<DashboardPage />} />
-        <Route path="processos" element={<ProcessListPage />} />
-        <Route path="processos/:id" element={<ProcessPage />} />
-        <Route path="participacoes/:id" element={<ApplicationPage />} />
-        <Route path="candidatos" element={<RequireAuth alpha><CandidateListPage /></RequireAuth>} />
-        <Route path="candidatos/novo" element={<RequireAuth alpha><CandidateFormPage /></RequireAuth>} />
+        <Route path="processos" element={<RequireAuth notAn><ProcessListPage /></RequireAuth>} />
+        <Route path="processos/:id" element={<RequireAuth notAn><ProcessPage /></RequireAuth>} />
+        <Route path="participacoes/:id" element={<RequireAuth notAn><ApplicationPage /></RequireAuth>} />
+        <Route path="candidatos" element={<RequireAuth candidateAccess><CandidateListPage /></RequireAuth>} />
+        <Route path="candidatos/novo" element={<RequireAuth candidateAccess><CandidateFormPage /></RequireAuth>} />
         <Route path="candidatos/importar" element={<RequireAuth admin><ImportCandidatesPage /></RequireAuth>} />
-        <Route path="candidatos/:id" element={<RequireAuth alpha><CandidatePage /></RequireAuth>} />
-        <Route path="candidatos/:id/editar" element={<RequireAuth alpha><CandidateFormPage /></RequireAuth>} />
+        <Route path="candidatos/:id" element={<RequireAuth candidateAccess><CandidatePage /></RequireAuth>} />
+        <Route path="candidatos/:id/editar" element={<RequireAuth candidateAccess><CandidateFormPage /></RequireAuth>} />
         <Route path="comunicados" element={<RequireAuth alpha><CampaignsPage /></RequireAuth>} />
         <Route path="relatorios" element={<RequireAuth alpha><ReportsPage /></RequireAuth>} />
         <Route path="clientes" element={<RequireAuth admin><CompaniesPage /></RequireAuth>} />

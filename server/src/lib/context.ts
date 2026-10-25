@@ -7,7 +7,7 @@ import type { FileStorage } from './storage.js';
 import type { Limiters } from './rate-limit.js';
 import { unauthorized } from './errors.js';
 
-export type UserKind = 'alpha_admin' | 'alpha_staff' | 'client_user' | 'client_manager';
+export type UserKind = 'alpha_admin' | 'alpha_staff' | 'an_recruiter' | 'client_user' | 'client_manager';
 
 export interface AuthUser {
   id: string;
@@ -41,6 +41,7 @@ export function requireUser(req: FastifyRequest): AuthUser {
 
 export const isAlpha = (u: AuthUser) => u.kind === 'alpha_admin' || u.kind === 'alpha_staff';
 export const isAdmin = (u: AuthUser) => u.kind === 'alpha_admin';
+export const isAnRecruiter = (u: AuthUser) => u.kind === 'an_recruiter';
 
 /** Transação com RLS aplicada ao usuário autenticado desta requisição. */
 export function asUser<T>(deps: Deps, req: FastifyRequest, fn: (db: Db, user: AuthUser) => Promise<T>): Promise<T> {

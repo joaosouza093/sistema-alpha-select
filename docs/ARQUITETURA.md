@@ -63,14 +63,15 @@ vazamento — isso foi verificado nos testes de mutação (ver `TESTES.md`).
 | Tabela | Finalidade | Regras principais |
 | --- | --- | --- |
 | `companies` | Empresas clientes | Nome único; desativar revoga acesso dos usuários |
-| `users` | Usuários (sem credenciais) | `kind` ∈ admin/equipe/cliente/gestor; cliente ⇔ empresa (CHECK); último admin protegido |
+| `users` | Usuários (sem credenciais) | `kind` ∈ admin/equipe/AN/cliente/gestor; AN e equipe Alpha sem empresa; cliente ⇔ empresa (CHECK); último admin protegido |
 | `user_credentials`, `sessions`, `invites`, `password_resets` | Autenticação | Sem acesso para `alpha_app`; tokens guardados apenas como hash SHA-256 |
 | `stages` | Etapas do fluxo | 4 etapas iniciais; o administrador cria, renomeia, reordena e desativa (`is_active`, `is_approval`) |
 | `processes` | Processos por empresa | Empresa imutável; versão para concorrência |
 | `process_members` | Participantes autorizados | Usuário de cliente só em processo da própria empresa (gatilho); flags `can_move_stage`, `can_decide`, `can_comment` |
-| `candidates` | Cadastro interno Alpha | Clientes nunca leem esta tabela |
+| `candidates` | Cadastro interno Alpha e candidatos do AN | Clientes nunca leem; AN vê apenas registros próprios e a API retorna projeção mínima |
 | `applications` | Participação candidato×processo | Única por par; etapa, decisão, responsável, flags de compartilhamento, versão |
-| `documents` | Arquivos do candidato | Chave interna aleatória; SHA-256; sem update |
+| `documents` | Arquivos do candidato | Chave interna aleatória; SHA-256; AN só acessa arquivos próprios (currículo/antecedentes); antecedentes nunca são compartilhados com clientes |
+| `candidate_feedback` | Feedback do recrutador AN | Imutável após inclusão; RLS no candidato; visível à administração Alpha autorizada, separado de observações e comentários de processo |
 | `application_documents` | Compartilhamento por participação | FK composta garante mesmo candidato do documento e da participação |
 | `comments` | Comentários | `internal` (padrão) ou `shared`; autor e visibilidade imutáveis |
 | `application_history` | Movimentações | Gravado por gatilho na mesma transação; somente leitura |
@@ -86,6 +87,10 @@ vazamento — isso foi verificado nos testes de mutação (ver `TESTES.md`).
   e pretensão somente se marcados; resumo escrito para o cliente; documentos
   vinculados e marcados como compartilhados. Liberar algo em uma participação não
   libera nada em outra, nem o cadastro, nem outras candidaturas.
+
+### Perfil Administrador AN (Recrutador)
+
+O papel `an_recruiter` não é `alpha_staff` e não entra em `app.is_alpha()`. Ele pode cadastrar e atualizar nome, e-mail e telefone de candidatos que criou, anexar currículo/antecedentes e registrar feedback em `candidate_feedback`. Não recebe acesso a clientes, processos, participações, custos, observações internas, campos de admissão, relatórios ou administração. O banco filtra candidatos por `created_by`, restringe os anexos ao remetente e recusa compartilhar antecedentes criminais. O papel `alpha_admin` existente é tratado como o administrador master que provisiona o AN.
 
 ### Concorrência
 

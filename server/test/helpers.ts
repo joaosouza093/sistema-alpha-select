@@ -129,7 +129,7 @@ export async function bootstrapAdmin(ctx: TestCtx): Promise<{ agent: Agent; emai
 export async function inviteUser(
   ctx: TestCtx,
   admin: Agent,
-  kind: 'alpha_admin' | 'alpha_staff' | 'client_user' | 'client_manager',
+  kind: 'alpha_admin' | 'alpha_staff' | 'an_recruiter' | 'client_user' | 'client_manager',
   companyId: string | null = null,
 ): Promise<{ agent: Agent; email: string; id: string }> {
   const email = `${uniq(kind)}@example.test`;

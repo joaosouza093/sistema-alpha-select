@@ -18,7 +18,7 @@ function useDebounced<T>(v: T, ms = 300) {
 
 export function CandidateListPage() {
   usePageTitle('Candidatos');
-  const { isAdmin } = useAuth();
+  const { isAdmin, isAnRecruiter } = useAuth();
   const [q, setQ] = useState('');
   const [processId, setProcessId] = useState('');
   const [stageId, setStageId] = useState('');
@@ -39,10 +39,10 @@ export function CandidateListPage() {
   const dcity = useDebounced(city);
   const drole = useDebounced(role);
 
-  const processes = useQuery({ queryKey: ['processes-all'], queryFn: () => api.get<Page<ProcessRow>>('/api/processes?pageSize=100') });
-  const stages = useQuery({ queryKey: ['stages'], queryFn: () => api.get<{ items: Stage[] }>('/api/stages'), staleTime: Infinity });
-  const users = useQuery({ queryKey: ['users-owner-filter'], queryFn: () => api.get<Page<UserRow>>('/api/users?pageSize=100&active=true') });
-  const tags = useQuery({ queryKey: ['candidate-tags'], queryFn: () => api.get<{ items: { tag: string; count: number }[] }>('/api/candidates/tags') });
+  const processes = useQuery({ queryKey: ['processes-all'], queryFn: () => api.get<Page<ProcessRow>>('/api/processes?pageSize=100'), enabled: !isAnRecruiter });
+  const stages = useQuery({ queryKey: ['stages'], queryFn: () => api.get<{ items: Stage[] }>('/api/stages'), staleTime: Infinity, enabled: !isAnRecruiter });
+  const users = useQuery({ queryKey: ['users-owner-filter'], queryFn: () => api.get<Page<UserRow>>('/api/users?pageSize=100&active=true'), enabled: !isAnRecruiter });
+  const tags = useQuery({ queryKey: ['candidate-tags'], queryFn: () => api.get<{ items: { tag: string; count: number }[] }>('/api/candidates/tags'), enabled: !isAnRecruiter });
   const list = useQuery({
     queryKey: ['candidates', dq, processId, stageId, ownerId, decision, archived, state, dcity, drole, education, tag, page],
     queryFn: () => api.get<Page<CandidateRow>>(`/api/candidates${qs({ q: dq, processId, stageId, ownerId, decision, archived, state, city: dcity, role: drole, education, tag, page, pageSize: 20 })}`),
@@ -52,12 +52,13 @@ export function CandidateListPage() {
 
   return (
     <>
-      <PageHeader title="Candidatos" subtitle="Cadastro interno da Alpha Select (não visível aos clientes)."
+      <PageHeader title="Candidatos" subtitle={isAnRecruiter ? 'Candidatos cadastrados por você.' : 'Cadastro interno da Alpha Select (não visível aos clientes).'}
         actions={<>{isAdmin && <Link to="/candidatos/importar" className="btn">Importar planilha</Link>}<Link to="/candidatos/novo" className="btn btn-primary">Cadastrar candidato</Link></>} />
       <section className="card">
         <div className="card-header">
           <div className="filters" style={{ width: '100%' }}>
             <TextField label="Buscar (nome, e-mail ou telefone)" type="search" value={q} onChange={(e) => reset(setQ)(e.target.value)} />
+            {!isAnRecruiter && <>
             <SelectField label="Processo" value={processId} onChange={(e) => reset(setProcessId)(e.target.value)}>
               <option value="">Todos</option>
               {processes.data?.items.map((p) => <option key={p.id} value={p.id}>{p.title} — {p.companyName}</option>)}
@@ -88,13 +89,16 @@ export function CandidateListPage() {
               <option value="">Todas</option>
               {tags.data?.items.map((t) => <option key={t.tag} value={t.tag}>{t.tag} ({t.count})</option>)}
             </SelectField>
+            </>}
           </div>
+          {!isAnRecruiter && <>
           <SelectField label="Cadastros" value={archived} onChange={(e) => reset(setArchived)(e.target.value)}>
             <option value="false">Ativos</option>
             <option value="true">Arquivados</option>
           </SelectField>
+          </>}
         </div>
-        {selected.size > 0 && (
+        {!isAnRecruiter && selected.size > 0 && (
           <div className="card-body row" style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--border)' }}>
             <span><strong>{selected.size}</strong> candidato(s) selecionado(s)</span>
             <span className="row">
@@ -111,7 +115,7 @@ export function CandidateListPage() {
           <>
             <div className="table-wrap">
               <table className="table responsive">
-                <thead><tr><th className="select-col">
+                <thead><tr>{!isAnRecruiter && <th className="select-col">
                   <input type="checkbox" aria-label="Selecionar todos desta página"
                     checked={list.data!.items.length > 0 && list.data!.items.every((c) => selected.has(c.id))}
                     onChange={(e) => setSelected((m) => {
@@ -119,18 +123,18 @@ export function CandidateListPage() {
                       for (const c of list.data!.items) if (e.target.checked) n.set(c.id, c.fullName); else n.delete(c.id);
                       return n;
                     })} />
-                </th><th>Nome</th><th>Cargo / área</th><th>Cidade</th><th>E-mail</th><th>Telefone</th><th>Processos</th><th>Documentos</th><th>Atualizado</th></tr></thead>
+                </th>}<th>Nome</th>{!isAnRecruiter && <><th>Cargo / área</th><th>Cidade</th></>}<th>E-mail</th><th>Telefone</th>{!isAnRecruiter && <th>Processos</th>}<th>Documentos</th><th>Atualizado</th></tr></thead>
                 <tbody>
                   {list.data!.items.map((c) => (
                     <tr key={c.id}>
-                      <td className="select-col"><input type="checkbox" aria-label={`Selecionar ${c.fullName}`} checked={selected.has(c.id)} onChange={() => toggle(c.id, c.fullName)} /></td>
+                      {!isAnRecruiter && <td className="select-col"><input type="checkbox" aria-label={`Selecionar ${c.fullName}`} checked={selected.has(c.id)} onChange={() => toggle(c.id, c.fullName)} /></td>}
                       <td data-label="Nome"><Link to={`/candidatos/${c.id}`}><strong>{c.fullName}</strong></Link>
                         {c.tags?.length ? <div className="tag-list">{c.tags.map((t) => <span key={t} className="tag">{t}</span>)}</div> : null}</td>
-                      <td data-label="Cargo / área">{c.desiredRole ?? '—'}</td>
-                      <td data-label="Cidade">{c.city ? `${c.city}${c.state ? `/${c.state}` : ''}` : (c.state ?? '—')}</td>
+                      {!isAnRecruiter && <><td data-label="Cargo / área">{c.desiredRole ?? '—'}</td>
+                      <td data-label="Cidade">{c.city ? `${c.city}${c.state ? `/${c.state}` : ''}` : (c.state ?? '—')}</td></>}
                       <td data-label="E-mail">{c.email ?? '—'}</td>
                       <td data-label="Telefone" className="nowrap">{fmtPhone(c.phone)}</td>
-                      <td data-label="Processos">{c.applicationCount}</td>
+                      {!isAnRecruiter && <td data-label="Processos">{c.applicationCount}</td>}
                       <td data-label="Documentos">{c.documentCount}</td>
                       <td data-label="Atualizado">{fmtDate(c.updatedAt)}</td>
                     </tr>

@@ -28,6 +28,7 @@ export function daysSince(v: string) {
 export const kindLabel: Record<UserKind, string> = {
   alpha_admin: 'Administrador Alpha Select',
   alpha_staff: 'Equipe Alpha Select / RH Externo',
+  an_recruiter: 'Administrador AN (Recrutador)',
   client_user: 'Cliente / RH Interno',
   client_manager: 'Gestor / CEO',
 };

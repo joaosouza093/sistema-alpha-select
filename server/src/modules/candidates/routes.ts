@@ -2,7 +2,7 @@ import { admissionSelect } from './admission.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../../lib/context.js';
-import { asUser, audit, isAdmin, isAlpha, requireUser } from '../../lib/context.js';
+import { asUser, audit, isAdmin, isAlpha, isAnRecruiter, requireUser } from '../../lib/context.js';
 import type { Db } from '../../lib/db.js';
 import { AppError, forbidden, notFound, staleVersion } from '../../lib/errors.js';
 import { parse } from '../../lib/validate.js';
@@ -40,30 +40,31 @@ const candidateFields = {
   notes: zOptionalText(10000),
 };
 
-function alphaOnly(req: FastifyRequest) {
-  if (!isAlpha(requireUser(req))) throw forbidden();
+function candidateAccess(req: FastifyRequest) {
+  const user = requireUser(req);
+  if (!isAlpha(user) && !isAnRecruiter(user)) throw forbidden();
+  return user;
 }
 
-async function findDuplicates(db: Db, email: string | null, phone: string | null, excludeId: string | null) {
+async function findDuplicates(db: Db, email: string | null, phone: string | null, excludeId: string | null, ownOnly = false) {
   if (!email && !phone) return { matches: [], hiddenCount: 0 };
+  const match = '((($1::text is not null and email = $1::citext) or ($2::text is not null and phone = $2)))';
+  const own = ownOnly ? 'and created_by = app.uid()' : '';
   const { rows } = await db.query<{ id: string; fullName: string; email: string | null; phone: string | null }>(
     `select id, full_name as "fullName", email, phone from candidates
-      where ($3::uuid is null or id <> $3)
-        and (($1::text is not null and email = $1::citext) or ($2::text is not null and phone = $2))
+      where ($3::uuid is null or id <> $3) and ${match} ${own}
       limit 10`,
     [email, phone, excludeId],
   );
-  const total = await db.query<{ n: number }>('select app.candidate_duplicate_count($1, $2, $3) as n', [
-    email,
-    phone,
-    excludeId,
-  ]);
+  const total = ownOnly
+    ? await db.query<{ n: number }>(`select count(*)::int as n from candidates where ($3::uuid is null or id <> $3) and ${match} ${own}`, [email, phone, excludeId])
+    : await db.query<{ n: number }>('select app.candidate_duplicate_count($1, $2, $3) as n', [email, phone, excludeId]);
   return { matches: rows, hiddenCount: Math.max(0, total.rows[0]!.n - rows.length) };
 }
 
 export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
   app.get('/api/candidates', async (req) => {
-    alphaOnly(req);
+    const actor = candidateAccess(req);
     const q = parse(
       zPage.extend({
         q: z.string().max(100).optional(),
@@ -81,6 +82,24 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
       req.query,
     );
     return asUser(deps, req, async (db) => {
+      if (isAnRecruiter(actor)) {
+        const w = new Where();
+        w.raw('c.created_by = app.uid()');
+        w.raw('c.archived_at is null');
+        if (q.q?.trim()) w.add('(c.full_name ilike ? or c.email::text ilike ? or c.phone ilike ?)', likePattern(q.q));
+        const total = await db.query<{ n: number }>(`select count(*)::int as n from candidates c ${w.clause}`, w.params);
+        const lim = w.param(q.pageSize);
+        const off = w.param((q.page - 1) * q.pageSize);
+        const { rows } = await db.query(
+          `select c.id, c.full_name as "fullName", c.email, c.phone, c.updated_at as "updatedAt",
+                  0::int as "applicationCount",
+                  (select count(*)::int from documents d where d.candidate_id = c.id) as "documentCount"
+             from candidates c ${w.clause}
+            order by c.updated_at desc limit ${lim} offset ${off}`,
+          w.params,
+        );
+        return { items: rows, total: total.rows[0]!.n, page: q.page, pageSize: q.pageSize };
+      }
       const w = new Where();
       w.raw(q.archived === 'true' ? 'c.archived_at is not null' : 'c.archived_at is null');
       if (q.q) {
@@ -124,16 +143,41 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   app.post('/api/candidates/check-duplicates', async (req) => {
-    alphaOnly(req);
+    const actor = candidateAccess(req);
     const body = parse(
       z.object({ email: zOptionalEmail, phone: zOptionalPhone, excludeId: zUuid.nullish() }).strict(),
       req.body,
     );
-    return asUser(deps, req, (db) => findDuplicates(db, body.email, body.phone, body.excludeId ?? null));
+    return asUser(deps, req, (db) => findDuplicates(db, body.email, body.phone, body.excludeId ?? null, isAnRecruiter(actor)));
   });
 
   app.post('/api/candidates', async (req, reply) => {
-    alphaOnly(req);
+    const actor = candidateAccess(req);
+    if (isAnRecruiter(actor)) {
+      const body = parse(
+        z.object({ fullName: candidateFields.fullName, email: zOptionalEmail, phone: zOptionalPhone, confirmDuplicate: z.boolean().default(false) }).strict(),
+        req.body,
+      );
+      const id = await asUser(deps, req, async (db) => {
+        if (!body.confirmDuplicate) {
+          const dup = await findDuplicates(db, body.email, body.phone, null, true);
+          if (dup.matches.length) {
+            throw Object.assign(
+              new AppError(409, 'possible_duplicate', 'Encontramos cadastro(s) com o mesmo e-mail ou telefone no seu escopo.'),
+              { extra: dup },
+            );
+          }
+        }
+        const { rows } = await db.query<{ id: string }>(
+          'insert into candidates (full_name, email, phone, created_by) values ($1, $2, $3, $4) returning id',
+          [body.fullName, body.email, body.phone, actor.id],
+        );
+        await audit(db, req, 'candidate.created', 'candidate', rows[0]!.id, null, { role: 'an_recruiter' });
+        return rows[0]!.id;
+      });
+      reply.code(201);
+      return { id };
+    }
     const body = parse(
       zProfile.extend({ ...candidateFields, tags: zTags.default([]), confirmDuplicate: z.boolean().default(false) }).strict(),
       req.body,
@@ -166,7 +210,7 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
 
   /** Etiquetas já usadas (para sugerir ao digitar e filtrar). */
   app.get('/api/candidates/tags', async (req) => {
-    alphaOnly(req);
+    candidateAccess(req);
     return asUser(deps, req, async (db) => {
       const { rows } = await db.query(
         `select t as tag, count(*)::int as count from candidates c, unnest(c.tags) t
@@ -177,9 +221,28 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   app.get('/api/candidates/:id', async (req) => {
-    alphaOnly(req);
+    const actor = candidateAccess(req);
     const { id } = parse(z.object({ id: zUuid }), req.params);
     return asUser(deps, req, async (db) => {
+      if (isAnRecruiter(actor)) {
+        const candidate = await db.query(
+          `select c.id, c.full_name as "fullName", c.email, c.phone, c.version,
+                  c.created_at as "createdAt", c.updated_at as "updatedAt"
+             from candidates c where c.id = $1 and c.created_by = app.uid()`,
+          [id],
+        );
+        if (!candidate.rows[0]) throw notFound('Candidato não encontrado.');
+        const docs = await db.query(
+          `select d.id, d.kind, d.original_name as "name", d.mime_type as "mimeType", d.size_bytes as "size",
+                  d.created_at as "createdAt",
+                  case when d.uploaded_by = app.uid() then 'Você' else null end as "uploadedByName",
+                  case when d.uploaded_by = app.uid() then d.uploaded_by else null end as "uploadedBy"
+             from documents d where d.candidate_id = $1 order by d.created_at desc`,
+          [id],
+        );
+        await audit(db, req, 'candidate.viewed', 'candidate', id);
+        return { ...candidate.rows[0], archivedAt: null, createdByName: null, applications: [], documents: docs.rows };
+      }
       const { rows } = await db.query(
         `select c.id, c.full_name as "fullName", c.email, c.phone, c.salary_expectation as "salaryExpectation",
                 c.notes, c.version, c.archived_at as "archivedAt", c.created_at as "createdAt",
@@ -214,8 +277,44 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   app.patch('/api/candidates/:id', async (req) => {
-    alphaOnly(req);
+    const actor = candidateAccess(req);
     const { id } = parse(z.object({ id: zUuid }), req.params);
+    if (isAnRecruiter(actor)) {
+      const body = parse(
+        z.object({
+          expectedVersion: z.number().int().positive(),
+          fullName: candidateFields.fullName.optional(),
+          email: candidateFields.email.optional(),
+          phone: candidateFields.phone.optional(),
+        }).strict(),
+        req.body,
+      );
+      const raw = (req.body ?? {}) as Record<string, unknown>;
+      const has = (k: string) => Object.prototype.hasOwnProperty.call(raw, k);
+      return asUser(deps, req, async (db) => {
+        const cur = await db.query('select 1 from candidates where id = $1', [id]);
+        if (!cur.rowCount) throw notFound('Candidato não encontrado.');
+        const sets: string[] = [];
+        const params: unknown[] = [id, body.expectedVersion];
+        const set = (col: string, value: unknown) => {
+          params.push(value);
+          sets.push(`${col} = $${params.length}`);
+        };
+        if (body.fullName !== undefined) set('full_name', body.fullName);
+        if (has('email')) set('email', body.email ?? null);
+        if (has('phone')) set('phone', body.phone ?? null);
+        if (!sets.length) return { ok: true };
+        const { rowCount } = await db.query(
+          `update candidates set ${sets.join(', ')} where id = $1 and version = $2`,
+          params,
+        );
+        if (!rowCount) throw staleVersion();
+        await audit(db, req, 'candidate.updated', 'candidate', id, null, {
+          fields: Object.keys(raw).filter((k) => k !== 'expectedVersion'),
+        });
+        return { ok: true };
+      });
+    }
     const body = parse(
       z
         .object({
@@ -344,5 +443,43 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
     });
     for (const k of keys) await deps.storage.remove(k).catch(() => undefined);
     return { ok: true };
+  });
+
+  app.get('/api/candidates/:id/feedback', async (req) => {
+    candidateAccess(req);
+    const { id } = parse(z.object({ id: zUuid }), req.params);
+    return asUser(deps, req, async (db) => {
+      const candidate = await db.query('select 1 from candidates where id = $1', [id]);
+      if (!candidate.rowCount) throw notFound('Candidato não encontrado.');
+      const { rows } = await db.query(
+        `select f.id, f.body, f.created_at as "createdAt",
+                case when app.is_admin() then u.full_name
+                     when app.is_an_recruiter() then 'Você'
+                     else 'Recrutador AN' end as "authorName"
+           from candidate_feedback f left join users u on u.id = f.author_id
+          where f.candidate_id = $1 order by f.created_at desc, f.id desc`,
+        [id],
+      );
+      return { items: rows };
+    });
+  });
+
+  app.post('/api/candidates/:id/feedback', async (req, reply) => {
+    const actor = requireUser(req);
+    if (!isAnRecruiter(actor)) throw forbidden();
+    const { id } = parse(z.object({ id: zUuid }), req.params);
+    const body = parse(z.object({ body: zText(1, 5000) }).strict(), req.body);
+    const feedbackId = await asUser(deps, req, async (db) => {
+      const candidate = await db.query('select 1 from candidates where id = $1', [id]);
+      if (!candidate.rowCount) throw notFound('Candidato não encontrado.');
+      const { rows } = await db.query<{ id: string }>(
+        'insert into candidate_feedback (candidate_id, author_id, body) values ($1, $2, $3) returning id',
+        [id, actor.id, body.body],
+      );
+      await audit(db, req, 'candidate.feedback.created', 'candidate', id);
+      return rows[0]!.id;
+    });
+    reply.code(201);
+    return { id: feedbackId };
   });
 }

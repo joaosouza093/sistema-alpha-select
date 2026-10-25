@@ -19,7 +19,7 @@ import {
 } from '../auth/service.js';
 import { adminReset as adminResetMfa } from '../auth/mfa.js';
 
-const kinds = ['alpha_admin', 'alpha_staff', 'client_user', 'client_manager'] as const;
+const kinds = ['alpha_admin', 'alpha_staff', 'an_recruiter', 'client_user', 'client_manager'] as const;
 
 const userCols = `u.id, u.email, u.full_name as "fullName", u.kind, u.company_id as "companyId",
   co.name as "companyName", u.is_active as "isActive", u.created_at as "createdAt",

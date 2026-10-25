@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { Dashboard } from '../api/types';
+import type { CandidateRow, Dashboard, Page } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Empty, ErrorState, Loading, PageHeader, usePageTitle } from '../components/ui';
 import { daysSince, decisionLabel, fmtDateTime } from '../lib/format';
@@ -16,8 +16,37 @@ function describe(r: Dashboard['recent'][number]) {
 
 export function DashboardPage() {
   usePageTitle('Painel');
-  const { user, isAlpha, isAdmin } = useAuth();
-  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dashboard>('/api/dashboard') });
+  const { user, isAlpha, isAdmin, isAnRecruiter } = useAuth();
+  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dashboard>('/api/dashboard'), enabled: !isAnRecruiter });
+  const recruiterCandidates = useQuery({
+    queryKey: ['an-recruiter-candidate-count'],
+    queryFn: () => api.get<Page<CandidateRow>>('/api/candidates?page=1&pageSize=1'),
+    enabled: isAnRecruiter,
+  });
+
+  if (isAnRecruiter) {
+    return (
+      <>
+        <PageHeader
+          title={`Olá, ${user?.fullName.split(' ')[0] ?? ''}`}
+          subtitle="Área do recrutador AN — acesso limitado aos candidatos cadastrados por você."
+          actions={<><Link to="/candidatos" className="btn">Ver meus candidatos</Link><Link to="/candidatos/novo" className="btn btn-primary">Cadastrar candidato</Link></>}
+        />
+        {recruiterCandidates.isLoading ? <Loading /> : recruiterCandidates.isError ? <ErrorState error={recruiterCandidates.error} onRetry={() => recruiterCandidates.refetch()} /> : (
+          <section className="grid grid-2" aria-label="Resumo do recrutador">
+            <div className="card stat">
+              <div className="label">Candidatos cadastrados por você</div>
+              <div className="value">{recruiterCandidates.data!.total}</div>
+            </div>
+            <div className="card card-body">
+              <strong>Seu acesso</strong>
+              <p className="muted" style={{ marginBottom: 0 }}>Você pode cadastrar candidatos, anexar currículo e antecedentes e registrar feedback. Dados de clientes, processos e financeiro não ficam disponíveis neste perfil.</p>
+            </div>
+          </section>
+        )}
+      </>
+    );
+  }
 
   return (
     <>

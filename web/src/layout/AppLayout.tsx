@@ -28,7 +28,7 @@ export function BrandLogo({ variant, className }: { variant: 'horizontal' | 'mon
 }
 
 export function AppLayout() {
-  const { user, isAdmin, isAlpha, logout } = useAuth();
+  const { user, isAdmin, isAlpha, isAnRecruiter, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
@@ -47,8 +47,8 @@ export function AppLayout() {
           <NavLink to="/" end>
             Painel
           </NavLink>
-          <NavLink to="/processos">Processos seletivos</NavLink>
-          {isAlpha && <NavLink to="/candidatos">Candidatos</NavLink>}
+          {!isAnRecruiter && <NavLink to="/processos">Processos seletivos</NavLink>}
+          {(isAlpha || isAnRecruiter) && <NavLink to="/candidatos">Candidatos</NavLink>}
           {isAlpha && <NavLink to="/comunicados">Comunicados</NavLink>}
           {isAlpha && <NavLink to="/relatorios">Relatórios</NavLink>}
           {(user?.kind === 'client_manager' || user?.kind === 'client_user') && <NavLink to="/financeiro">Financeiro</NavLink>}

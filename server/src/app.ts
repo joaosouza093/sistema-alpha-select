@@ -45,6 +45,29 @@ declare module 'fastify' {
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const AN_ALLOWED_ROUTES = new Set([
+  'GET /api/auth/me',
+  'POST /api/auth/logout',
+  'GET /api/auth/mfa',
+  'POST /api/auth/mfa/setup',
+  'POST /api/auth/mfa/confirm',
+  'POST /api/auth/mfa/disable',
+  'POST /api/auth/mfa/recovery-codes',
+  'POST /api/auth/password/change',
+  'POST /api/auth/password-reset/request',
+  'POST /api/auth/password-reset/confirm',
+  'GET /api/candidates',
+  'GET /api/candidates/tags',
+  'POST /api/candidates/check-duplicates',
+  'POST /api/candidates',
+  'GET /api/candidates/:id',
+  'PATCH /api/candidates/:id',
+  'GET /api/candidates/:id/feedback',
+  'POST /api/candidates/:id/feedback',
+  'POST /api/candidates/:id/documents',
+  'GET /api/documents/:id/content',
+  'DELETE /api/documents/:id',
+]);
 
 function logHealthFailure(app: FastifyInstance, e: { code?: string; message?: string }) {
   app.log.error({ code: e.code }, 'health: falha no banco');
@@ -125,6 +148,12 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
     if (token) {
       const user = await resolveSession(deps, token);
       if (user) req.authUser = user;
+    }
+    if (
+      req.authUser?.kind === 'an_recruiter' &&
+      !AN_ALLOWED_ROUTES.has(`${req.method} ${req.routeOptions.url ?? ''}`)
+    ) {
+      throw forbidden();
     }
     if (isPublic) return;
     if (!req.authUser) throw unauthorized();

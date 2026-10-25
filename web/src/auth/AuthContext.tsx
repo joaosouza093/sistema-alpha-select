@@ -10,6 +10,7 @@ interface AuthState {
   expired: boolean;
   isAdmin: boolean;
   isAlpha: boolean;
+  isAnRecruiter: boolean;
   /** Limite de upload informado pelo servidor (MB). */
   maxUploadMb: number;
   /** Devolve o desafio quando a conta usa verificação em duas etapas. */
@@ -104,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       expired,
       isAdmin: user?.kind === 'alpha_admin',
       isAlpha: isAlphaKind(user?.kind),
+      isAnRecruiter: user?.kind === 'an_recruiter',
       maxUploadMb,
       login,
       completeMfa,

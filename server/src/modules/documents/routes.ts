@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../../lib/context.js';
-import { asUser, audit, isAlpha, requireUser } from '../../lib/context.js';
+import { asUser, audit, isAlpha, isAnRecruiter, requireUser } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { parse } from '../../lib/validate.js';
 import { zUuid } from '../../lib/normalize.js';
@@ -13,7 +13,7 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: Deps) {
 
   app.post('/api/candidates/:id/documents', async (req, reply) => {
     const user = requireUser(req);
-    if (!isAlpha(user)) throw forbidden();
+    if (!isAlpha(user) && !isAnRecruiter(user)) throw forbidden();
     const { id: candidateId } = parse(z.object({ id: zUuid }), req.params);
     await deps.limiters.upload.consume(`u:${user.id}`);
 
@@ -28,7 +28,9 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: Deps) {
     if (!part) throw badRequest('Nenhum arquivo enviado.');
 
     const kindField = part.fields.kind as { value?: unknown } | undefined;
-    const kind = parse(z.enum(['curriculo', 'documento', 'antecedentes_criminais', 'processos', 'outro']).default('curriculo'), kindField?.value ?? undefined);
+    const kind = isAnRecruiter(user)
+      ? parse(z.enum(['curriculo', 'antecedentes_criminais']).default('curriculo'), kindField?.value ?? undefined)
+      : parse(z.enum(['curriculo', 'documento', 'antecedentes_criminais', 'processos', 'outro']).default('curriculo'), kindField?.value ?? undefined);
     const tmp = storage.tmpPath();
     let committedKey: string | null = null;
 
@@ -96,7 +98,8 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   app.delete('/api/documents/:id', async (req) => {
-    if (!isAlpha(requireUser(req))) throw forbidden();
+    const user = requireUser(req);
+    if (!isAlpha(user) && !isAnRecruiter(user)) throw forbidden();
     const { id } = parse(z.object({ id: zUuid }), req.params);
     const key = await asUser(deps, req, async (db) => {
       const cur = await db.query<{ storage_key: string }>('select storage_key from documents where id = $1', [id]);

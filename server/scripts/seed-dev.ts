@@ -52,6 +52,7 @@ const beta = await company(`Empresa Demo Beta ${suffix}`);
 
 const admin = await user('alpha_admin', 'Admin Demonstração', `admin.${suffix}@exemplo.invalid`, null);
 const staff = await user('alpha_staff', 'Recrutadora Demonstração', `equipe.${suffix}@exemplo.invalid`, null);
+const anRecruiter = await user('an_recruiter', 'Recrutador AN Demonstração', `an.${suffix}@exemplo.invalid`, null);
 const rhAlfa = await user('client_user', 'RH Interno Alfa', `rh.alfa.${suffix}@exemplo.invalid`, alfa);
 const ceoAlfa = await user('client_manager', 'Gestor Alfa', `gestor.alfa.${suffix}@exemplo.invalid`, alfa);
 const rhBeta = await user('client_user', 'RH Interno Beta', `rh.beta.${suffix}@exemplo.invalid`, beta);
@@ -109,6 +110,26 @@ for (const [i, name] of names.entries()) {
   );
   await client.query("insert into comments (application_id, author_id, visibility, body) values ($1, $2, 'internal', 'Comentário interno fictício.')", [a.rows[0]!.id, staff]);
   await client.query("insert into comments (application_id, author_id, visibility, body) values ($1, $2, 'shared', 'Comentário compartilhado fictício.')", [a.rows[0]!.id, staff]);
+}
+
+const anCandidate = await client.query<{ id: string }>(
+  'insert into candidates (full_name, email, phone, created_by) values ($1, $2, $3, $4) returning id',
+  ['Pessoa Candidata AN Demonstração', `candidato.an.${suffix}@exemplo.invalid`, '+5511987654321', anRecruiter],
+);
+await client.query(
+  'insert into candidate_feedback (candidate_id, author_id, body) values ($1, $2, $3)',
+  [anCandidate.rows[0]!.id, anRecruiter, 'Demonstração fictícia: boa comunicação e experiência alinhada ao perfil.'],
+);
+for (const [kind, filename] of [['curriculo', 'curriculo-an-demo.pdf'], ['antecedentes_criminais', 'antecedentes-an-demo.pdf']] as const) {
+  const fileId = randomUUID();
+  const key = `${fileId.slice(0, 2)}/${fileId}`;
+  await mkdir(path.join(storageDir, 'files', fileId.slice(0, 2)), { recursive: true, mode: 0o700 });
+  await writeFile(path.join(storageDir, 'files', key), pdf, { mode: 0o600 });
+  await client.query(
+    `insert into documents (candidate_id, kind, storage_key, original_name, mime_type, size_bytes, sha256, uploaded_by)
+     values ($1, $2, $3, $4, 'application/pdf', $5, $6, $7)`,
+    [anCandidate.rows[0]!.id, kind, key, filename, pdf.length, createHash('sha256').update(pdf).digest('hex'), anRecruiter],
+  );
 }
 await client.query('commit');
 await client.end();

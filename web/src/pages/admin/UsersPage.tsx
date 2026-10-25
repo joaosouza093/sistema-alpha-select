@@ -107,7 +107,7 @@ export function UsersPage() {
                       <td data-label="Nome"><strong>{u.fullName}</strong></td>
                       <td data-label="E-mail">{u.email}</td>
                       <td data-label="Perfil">{kindLabel[u.kind]}</td>
-                      <td data-label="Empresa">{u.companyName ?? 'Alpha Select'}</td>
+                      <td data-label="Empresa">{u.companyName ?? (u.kind === 'an_recruiter' ? 'Sem vínculo a cliente' : 'Alpha Select')}</td>
                       <td data-label="Situação">
                         {!u.isActive ? <span className="badge">Desativado</span> : u.accessStatus && (
                           <span className={`badge ${u.accessStatus === 'senha_definida' ? 'badge-success' : 'badge-warning'}`}>{accessLabel[u.accessStatus]}</span>
