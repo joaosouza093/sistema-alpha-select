@@ -176,3 +176,10 @@ export function registerBillingFileRoutes(app: FastifyInstance, deps: Deps) {
     return { ok: true };
   });
 }
+
+/** Candidato aprovado e garantia da cobrança (o nome vem pela visão do que o usuário pode ver). */
+export const chargeCandidateCols = (c: string) => `${c}.application_id as "applicationId", ${c}.guarantee_days as "guaranteeDays",
+  to_char(${c}.guarantee_start, 'YYYY-MM-DD') as "guaranteeStart",
+  to_char(${c}.guarantee_start + ${c}.guarantee_days, 'YYYY-MM-DD') as "guaranteeEnd",
+  (select s.full_name from shared_application_candidates s where s.application_id = ${c}.application_id) as "candidateName",
+  (select p.title from applications a join processes p on p.id = a.process_id where a.id = ${c}.application_id) as "processTitle"`;

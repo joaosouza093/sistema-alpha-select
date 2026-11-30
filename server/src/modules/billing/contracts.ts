@@ -6,7 +6,7 @@ import { asUser, audit, isAdmin, requireUser } from '../../lib/context.js';
 import { AppError, forbidden, notFound, staleVersion } from '../../lib/errors.js';
 import { parse } from '../../lib/validate.js';
 import { zOptionalText, zText, zUuid } from '../../lib/normalize.js';
-import { chargeFilesJson, contractFileJson, removeStored } from './files.js';
+import { chargeCandidateCols, chargeFilesJson, contractFileJson, removeStored } from './files.js';
 import { todaySP } from './notify.js';
 
 const zDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.').refine((v) => !Number.isNaN(Date.parse(v)), 'Data inválida.');
@@ -143,7 +143,7 @@ export function registerContractRoutes(app: FastifyInstance, deps: Deps) {
         `select c.id, c.description, c.amount_cents as "amountCents", to_char(c.due_date, 'YYYY-MM-DD') as "dueDate",
                 c.payment_link as "paymentLink", c.paid_at as "paidAt",
                 case when c.status = 'pendente' and c.due_date < $1::date then 'vencida' else c.status::text end as situacao,
-                ${chargeFilesJson('c')} as files
+                ${chargeFilesJson('c')} as files, ${chargeCandidateCols('c')}
            from charges c
           where c.status <> 'cancelado'
           order by (c.status = 'pendente') desc, c.due_date desc

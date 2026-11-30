@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../../lib/context.js';
+import type { Db } from '../../lib/db.js';
 import { asUser, audit, isAdmin, isAlpha, requireUser } from '../../lib/context.js';
 import { AppError, conflict, forbidden, notFound, staleVersion } from '../../lib/errors.js';
 import { parse } from '../../lib/validate.js';
@@ -246,6 +247,54 @@ export function registerLeadRoutes(app: FastifyInstance, deps: Deps) {
     for (const s of result.sent) await sendCandidateMessage(deps, 'perfil_enviado', s);
     return { ok: true, count: result.count };
   });
+}
+
+/**
+ * Disponibiliza a participação ao cliente, na transação de quem chamou: libera
+ * telefone, e-mail e pretensão, vincula e libera todos os arquivos do cadastro,
+ * leva para a etapa seguinte à inicial e registra o envio. Pedido da Alpha
+ * Select (29/11/2026): sem autorização manual por informação ou arquivo.
+ */
+export async function releaseToClient(db: Db, applicationId: string, processId: string, userId: string, batchId: string | null = null) {
+  const cur = await db.query<{ candidate_id: string; sent_at: Date | null }>(
+    'select candidate_id, sent_at from applications where id = $1',
+    [applicationId],
+  );
+  const a = cur.rows[0];
+  if (!a) throw notFound('Participação não encontrada.');
+  const next = await db.query<{ id: number }>('select id from stages where is_active order by position offset 1 limit 1');
+  if (!a.sent_at && !next.rows[0]) throw conflict('Cadastre ao menos duas etapas ativas para enviar candidatos ao cliente.');
+  await db.query(
+    `update applications set share_email = true, share_phone = true, share_salary = true,
+            stage_id = case when sent_at is null then $2 else stage_id end
+      where id = $1`,
+    [applicationId, next.rows[0]?.id ?? null],
+  );
+  await shareAllDocuments(db, applicationId, a.candidate_id);
+  if (!a.sent_at) {
+    await db.query(
+      'insert into lead_submissions (application_id, process_id, batch_id, sent_by) values ($1, $2, $3, $4) on conflict (application_id) do nothing',
+      [applicationId, processId, batchId, userId],
+    );
+  }
+  return { candidateId: a.candidate_id, wasSent: !!a.sent_at };
+}
+
+/** Vincula e libera ao cliente todos os arquivos do cadastro do candidato nesta participação. */
+export async function shareAllDocuments(db: Db, applicationId: string, candidateId: string) {
+  await db.query(
+    `insert into application_documents (application_id, document_id, candidate_id, shared_with_client)
+     select $1, d.id, d.candidate_id, true from documents d where d.candidate_id = $2
+     on conflict (application_id, document_id) do update set shared_with_client = true`,
+    [applicationId, candidateId],
+  );
+}
+
+/** Avisos depois do envio (fora da transação): participantes do cliente e o candidato. */
+export async function notifyRelease(deps: Deps, processId: string, title: string, sent: { applicationId: string; candidateId: string }[]) {
+  if (!sent.length) return;
+  await notifyClient(deps, processId, title, sent.length).catch(() => undefined);
+  for (const s of sent) await sendCandidateMessage(deps, 'perfil_enviado', s).catch(() => undefined);
 }
 
 /** Aviso aos participantes do cliente no processo (sem dados do candidato no e-mail). */

@@ -8,7 +8,7 @@ import { Where } from '../../lib/sql.js';
 import { likePattern, zOptionalEmail, zOptionalText, zPage, zText, zUuid } from '../../lib/normalize.js';
 import { billingEmailEnabled, loadSettings, runBillingNotifications, sendNotice, todaySP } from './notify.js';
 import { whatsappConfigured } from '../../lib/whatsapp.js';
-import { chargeFilesJson } from './files.js';
+import { chargeCandidateCols, chargeFilesJson } from './files.js';
 import { AsaasError, applyPayment, asaasConfigured, asaasEnvironment, fetchPayment, gatewayActive, syncGateway, webhookAuthorized } from './asaas.js';
 
 const zDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.').refine((v) => !Number.isNaN(Date.parse(v)), 'Data inválida.');
@@ -28,7 +28,27 @@ const chargeCols = `c.id, c.company_id as "companyId", co.name as "companyName",
   case when c.status = 'pendente' and c.due_date < $1::date then 'vencida' else c.status::text end as situacao,
   (select json_build_object('kind', n.kind, 'sentAt', n.sent_at, 'ok', n.ok)
      from charge_notifications n where n.charge_id = c.id order by n.sent_at desc limit 1) as "lastNotice",
-  ${chargeFilesJson('c')} as files`;
+  ${chargeFilesJson('c')} as files, ${chargeCandidateCols('c')}`;
+
+const zGuarantee = {
+  /** Participação aprovada desta empresa (candidato e processo da cobrança). */
+  applicationId: zUuid.nullish(),
+  guaranteeDays: z.union([z.literal(30), z.literal(45)]).nullish(),
+  guaranteeStart: zDate.nullish(),
+};
+const guaranteeRefine = (b: { guaranteeDays?: number | null; guaranteeStart?: string | null }) =>
+  (b.guaranteeDays == null) === (b.guaranteeStart == null);
+const guaranteeMsg = { message: 'Informe os dias de garantia e a data de início.', path: ['guaranteeStart'] };
+
+/** Confere se a participação é de candidato aprovado na empresa da cobrança. */
+async function checkApprovedApplication(db: { query: (sql: string, p?: unknown[]) => Promise<{ rowCount: number | null }> }, applicationId: string, companyId: string) {
+  const r = await db.query(
+    `select 1 from applications a join processes p on p.id = a.process_id
+      where a.id = $1 and p.company_id = $2 and a.decision = 'aprovado'`,
+    [applicationId, companyId],
+  );
+  if (!r.rowCount) throw new AppError(422, 'invalid', 'Escolha um candidato aprovado em processo desta empresa.');
+}
 
 export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
   const adminOnly = (req: FastifyRequest) => {
@@ -131,6 +151,27 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
    * Cria cobranças para uma ou várias empresas de uma vez (mesmo valor e
    * vencimento). O e-mail de cobrança vem do cadastro da empresa.
    */
+  /** Candidatos aprovados da empresa (para ligar a cobrança ao candidato e ao processo). */
+  app.get('/api/billing/approved-candidates', async (req) => {
+    adminOnly(req);
+    const q = parse(z.object({ companyId: zUuid }), req.query);
+    return asUser(deps, req, async (db) => {
+      const { rows } = await db.query(
+        `select a.id as "applicationId", s.full_name as "candidateName", p.title as "processTitle",
+                to_char(coalesce((select max(h.created_at) from application_history h
+                                   where h.application_id = a.id and h.to_decision = 'aprovado'), a.updated_at)
+                        at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') as "approvedOn"
+           from applications a
+           join processes p on p.id = a.process_id
+           join shared_application_candidates s on s.application_id = a.id
+          where p.company_id = $1 and a.decision = 'aprovado'
+          order by 4 desc limit 200`,
+        [q.companyId],
+      );
+      return { items: rows };
+    });
+  });
+
   app.post('/api/billing/charges', async (req, reply) => {
     const admin = adminOnly(req);
     const body = parse(
@@ -146,12 +187,14 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
           billingEmail: zOptionalEmail,
           // A tela envia o boleto/NF logo depois de criar: o e-mail sai em seguida, já com os anexos (POST .../notify).
           deferNotice: z.boolean().default(false),
+          ...zGuarantee,
         })
         .strict()
         .refine((b) => b.allActive || (b.companyIds && b.companyIds.length > 0), {
           message: 'Escolha ao menos uma empresa.',
           path: ['companyIds'],
-        }),
+        })
+        .refine(guaranteeRefine, guaranteeMsg),
       req.body,
     );
     const useGateway = await gatewayActive(deps);
@@ -171,6 +214,10 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
         throw new AppError(422, 'invalid', 'Há empresas inativas ou inexistentes na seleção.');
       }
       const single = companies.rowCount === 1;
+      if (body.applicationId || body.guaranteeDays) {
+        if (!single || body.allActive) throw new AppError(422, 'invalid', 'Candidato e garantia valem para cobrança de uma empresa só.');
+        if (body.applicationId) await checkApprovedApplication(db, body.applicationId, companies.rows[0]!.id);
+      }
       const missing = companies.rows.filter((c) => !(single && body.billingEmail) && !c.email).map((c) => c.name);
       if (missing.length) {
         const err = new AppError(422, 'invalid', `Sem e-mail de cobrança: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? '…' : ''}. Cadastre o e-mail em Empresas clientes.`);
@@ -181,10 +228,12 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
       for (const c of companies.rows) {
         const { rows } = await db.query<{ id: string }>(
           `insert into charges (company_id, description, amount_cents, due_date, billing_email, payment_link,
-                                recurrence, series_start, batch_id, created_by, gateway_dirty)
-           values ($1, $2, $3, $4::date, $5, $6, $7, $4::date, $8, $9, $10) returning id`,
+                                recurrence, series_start, batch_id, created_by, gateway_dirty,
+                                application_id, guarantee_days, guarantee_start)
+           values ($1, $2, $3, $4::date, $5, $6, $7, $4::date, $8, $9, $10, $11, $12, $13::date) returning id`,
           [c.id, body.description, body.amountCents, body.dueDate, single && body.billingEmail ? body.billingEmail : c.email,
-            body.paymentLink, body.recurrence, batchId, admin.id, useGateway],
+            body.paymentLink, body.recurrence, batchId, admin.id, useGateway,
+            body.applicationId ?? null, body.guaranteeDays ?? null, body.guaranteeStart ?? null],
         );
         created.push(rows[0]!.id);
         await audit(db, req, 'charge.created', 'charge', rows[0]!.id, c.id, {
@@ -221,8 +270,10 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
           paymentLink: zLink.optional(),
           remindersPaused: z.boolean().optional(),
           recurrence: z.enum(['nenhuma', 'mensal']).optional(),
+          ...zGuarantee,
         })
-        .strict(),
+        .strict()
+        .refine((b) => (b.guaranteeDays === undefined) === (b.guaranteeStart === undefined) && guaranteeRefine(b), guaranteeMsg),
       req.body,
     );
     await asUser(deps, req, async (db) => {
@@ -235,6 +286,18 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
       if (c.version !== body.expectedVersion) throw staleVersion();
       if (c.status !== 'pendente') throw conflict('Só é possível alterar cobranças pendentes.');
       if (body.billingEmail === null) throw new AppError(422, 'invalid', 'Informe o e-mail de cobrança.');
+      if (body.applicationId) await checkApprovedApplication(db, body.applicationId, c.company_id);
+      if (body.applicationId !== undefined || body.guaranteeDays !== undefined) {
+        await db.query(
+          `update charges set
+             application_id = case when $2::boolean then $3::uuid else application_id end,
+             guarantee_days = case when $4::boolean then $5::smallint else guarantee_days end,
+             guarantee_start = case when $4::boolean then $6::date else guarantee_start end
+           where id = $1`,
+          [id, body.applicationId !== undefined, body.applicationId ?? null, body.guaranteeDays !== undefined,
+            body.guaranteeDays ?? null, body.guaranteeStart ?? null],
+        );
+      }
       await db.query(
         `update charges set
            description = coalesce($2, description), amount_cents = coalesce($3, amount_cents),

@@ -102,8 +102,8 @@ describe('acesso a documentos', () => {
     const d = json(await upload(staff.agent, candidate, 'privado.pdf', 'application/pdf', PDF)).id;
     // Sem sessão
     expect((await new Agent(ctx).get(`/api/documents/${d}/content`)).statusCode).toBe(401);
-    // Cliente: não vinculado
-    expect((await client.agent.get(`/api/documents/${d}/content`)).statusCode).toBe(404);
+    // Anexo novo de candidato já enviado ao cliente vai junto automaticamente (pedido de 29/11/2026).
+    expect((await client.agent.get(`/api/documents/${d}/content`)).statusCode).toBe(200);
     // Vinculado mas não compartilhado
     await staff.agent.put(`/api/applications/${app}/documents/${d}`, { sharedWithClient: false });
     expect((await client.agent.get(`/api/documents/${d}/content`)).statusCode).toBe(404);

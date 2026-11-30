@@ -5,7 +5,7 @@ import type { ClientFinance, Contract } from '../api/types';
 import { BillingFileLink } from '../components/BillingFiles';
 import { Empty, ErrorState, Loading, PageHeader, usePageTitle } from '../components/ui';
 import { contractStatusBadge, contractStatusLabel, fmtCents, fmtDay, modalityLabel } from '../lib/format';
-import { SituacaoBadge } from './admin/BillingPage';
+import { ChargeCandidateLine, SituacaoBadge } from './admin/BillingPage';
 
 /** Financeiro da empresa cliente (gestor): cobranças, boletos, notas fiscais e contratos. */
 export function FinancePage() {
@@ -39,7 +39,7 @@ export function FinancePage() {
                   <tbody>
                     {d.charges.map((c) => (
                       <tr key={c.id}>
-                        <td data-label="Descrição"><strong>{c.description}</strong></td>
+                        <td data-label="Descrição"><strong>{c.description}</strong><ChargeCandidateLine c={c} /></td>
                         <td data-label="Valor" style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtCents(c.amountCents)}</td>
                         <td data-label="Vencimento">{fmtDay(c.dueDate)}</td>
                         <td data-label="Situação"><SituacaoBadge s={c.situacao} /></td>

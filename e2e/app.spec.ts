@@ -167,7 +167,10 @@ test.describe('responsividade @mobile', () => {
     await page.getByRole('button', { name: 'Abrir menu' }).click();
     await page.getByRole('link', { name: 'Processos seletivos' }).click();
     await page.getByRole('link', { name: 'Analista Administrativo (demo)' }).first().click();
-    await expect(page.getByRole('heading', { name: '1. RH Externo' })).toBeVisible();
+    // Cliente vê a lista para avaliar (sem colunas nem instrução de arrastar).
+    await expect(page.getByRole('heading', { name: /^Para avaliar/ })).toBeVisible();
+    await expect(page.getByText(/Arraste um cartão/)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: '1. RH Externo' })).toHaveCount(0);
     const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow2).toBeLessThanOrEqual(1);
     await page.screenshot({ path: 'test-results/mobile-quadro.png', fullPage: true });

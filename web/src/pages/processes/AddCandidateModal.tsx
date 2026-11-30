@@ -5,12 +5,14 @@ import { api, qs } from '../../api/client';
 import type { CandidateRow, Page } from '../../api/types';
 import { Button, Loading, Modal, TextField, useToast } from '../../components/ui';
 import { fmtPhone } from '../../lib/format';
+import { ReleaseCheckbox } from '../../components/ParticipationActions';
 
 export function AddCandidateModal({ processId, onClose }: { processId: string; onClose: () => void }) {
   const nav = useNavigate();
   const toast = useToast();
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string>('');
+  const [release, setRelease] = useState(true);
   const [busy, setBusy] = useState(false);
   const list = useQuery({
     queryKey: ['candidates-pick', q],
@@ -21,8 +23,8 @@ export function AddCandidateModal({ processId, onClose }: { processId: string; o
   const add = async () => {
     setBusy(true);
     try {
-      const r = await api.post<{ id: string }>('/api/applications', { candidateId: selected, processId });
-      toast.success('Candidato incluído no processo (etapa RH Externo).');
+      const r = await api.post<{ id: string; releasedToClient: boolean }>('/api/applications', { candidateId: selected, processId, releaseToClient: release });
+      toast.success(r.releasedToClient ? 'Candidato incluído e já disponível ao cliente, que foi avisado por e-mail.' : 'Candidato incluído no processo (triagem interna).');
       nav(`/participacoes/${r.id}`);
     } catch (e) {
       toast.error(e);
@@ -35,6 +37,7 @@ export function AddCandidateModal({ processId, onClose }: { processId: string; o
     <Modal title="Incluir candidato no processo" onClose={onClose} size="lg"
       footer={<><Link to="/candidatos/novo" className="btn">Cadastrar novo candidato</Link><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={add} loading={busy} disabled={!selected}>Incluir</Button></>}>
       <div className="stack">
+        <ReleaseCheckbox checked={release} onChange={setRelease} />
         <TextField label="Buscar candidato (nome, e-mail ou telefone)" type="search" value={q} onChange={(e) => setQ(e.target.value)} />
         {list.isLoading ? <Loading /> : (
           <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>

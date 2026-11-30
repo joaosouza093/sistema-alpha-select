@@ -26,8 +26,8 @@ function DocumentPicker({ applicationId, value, onChange }: { applicationId: str
   });
   const docs = q.data?.items;
   useEffect(() => {
-    // Padrão: currículo e o que já estava liberado; os demais (ex.: antecedentes) só se marcados.
-    if (docs && value === null) onChange(docs.filter((d) => d.kind === 'curriculo' || d.sharedWithClient).map((d) => d.id));
+    // Padrão (pedido de 29/11/2026): todos os arquivos vão; desmarque o que não deve ir.
+    if (docs && value === null) onChange(docs.map((d) => d.id));
   }, [docs, value, onChange]);
   if (q.isLoading) return <p className="muted small" style={{ margin: 0 }}>Carregando documentos…</p>;
   if (q.isError) return <p className="muted small" style={{ margin: 0 }}>Não foi possível carregar os documentos.</p>;
@@ -64,7 +64,7 @@ export function SendLeadsModal({
   const [items, setItems] = useState<Item[]>(
     candidates.map((c) => ({
       applicationId: c.applicationId, name: c.name, summary: c.summary ?? '',
-      shareEmail: false, sharePhone: false, shareSalary: false, shareDocuments: false, documentIds: null,
+      shareEmail: true, sharePhone: true, shareSalary: true, shareDocuments: false, documentIds: null,
     })),
   );
   const [dups, setDups] = useState<{ name: string; title: string }[] | null>(null);
@@ -97,7 +97,7 @@ export function SendLeadsModal({
           : <Button variant="primary" loading={busy} onClick={() => send(false)}>Enviar</Button>}</>}>
       <div className="stack">
         <p className="muted small" style={{ margin: 0 }}>
-          O cliente passa a ver o candidato na etapa RH Interno, com o resumo abaixo e somente os dados marcados.
+          O cliente passa a ver o candidato na etapa seguinte, com o resumo abaixo e os dados e arquivos marcados (todos já vêm marcados).
         </p>
         {dups && (
           <Alert kind="warning">

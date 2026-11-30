@@ -10,7 +10,7 @@ import { fmtDateTime, interviewModeLabel, interviewStatusLabel, reasonLabel } fr
  * Retorno do cliente em um só lugar: avançar, aprovar, recusar (com motivo)
  * ou manter em análise, com comentário compartilhado com a Alpha Select.
  */
-export function FeedbackCard({ a, stages }: { a: Application; stages: Stage[] }) {
+export function FeedbackCard({ a }: { a: Application; stages?: Stage[] }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [comment, setComment] = useState('');
@@ -19,10 +19,8 @@ export function FeedbackCard({ a, stages }: { a: Application; stages: Stage[] })
   const [busy, setBusy] = useState(false);
   const p = a.permissions;
   const open = a.process.status === 'em_andamento' && a.decision === 'pendente';
-  const idx = stages.findIndex((s) => s.id === a.stageId);
-  const next = stages[idx + 1];
-  const atApproval = !!stages[idx]?.isApproval;
-  if (!open || !(p.canMoveStage || p.canDecide || p.canComment)) return null;
+  // Pedido de 29/11/2026: o cliente só aprova ou reprova; aprovar leva direto à etapa de aprovação.
+  if (!open || !(p.canDecide || p.canComment)) return null;
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
@@ -49,7 +47,7 @@ export function FeedbackCard({ a, stages }: { a: Application; stages: Stage[] })
       <div className="card-body stack">
         {p.canComment && (
           <TextArea label="Comentário para a Alpha Select" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} maxLength={5000}
-            hint="Opcional ao avançar ou recusar. Fica no histórico de comentários." />
+            hint="Opcional ao aprovar ou recusar. Fica no histórico de comentários." />
         )}
         {refusing ? (
           <div className="stack">
@@ -60,26 +58,20 @@ export function FeedbackCard({ a, stages }: { a: Application; stages: Stage[] })
             <div className="row">
               <Button variant="danger" loading={busy} disabled={!reason}
                 onClick={() => run(() => api.post(`/api/applications/${a.id}/decision`, { decision: 'reprovado', reason, expectedVersion: a.version }), 'Retorno registrado: não aprovado.')}>
-                Confirmar recusa
+                Confirmar reprovação
               </Button>
               <Button onClick={() => setRefusing(false)}>Voltar</Button>
             </div>
           </div>
         ) : (
           <div className="row">
-            {p.canMoveStage && next && (
-              <Button variant="primary" loading={busy}
-                onClick={() => run(() => api.post(`/api/applications/${a.id}/move`, { toStageId: next.id, expectedVersion: a.version }), `Candidato avançou para ${next.name}.`)}>
-                Avançar para {next.name}
-              </Button>
-            )}
-            {p.canDecide && atApproval && (
+            {p.canDecide && (
               <Button variant="primary" loading={busy}
                 onClick={() => run(() => api.post(`/api/applications/${a.id}/decision`, { decision: 'aprovado', expectedVersion: a.version }), 'Candidato aprovado.')}>
                 Aprovar
               </Button>
             )}
-            {p.canDecide && <Button variant="danger" onClick={() => setRefusing(true)}>Recusar</Button>}
+            {p.canDecide && <Button variant="danger" onClick={() => setRefusing(true)}>Reprovar</Button>}
             {p.canComment && (
               <Button loading={busy} disabled={!comment.trim()}
                 onClick={() => run(async () => undefined, 'Comentário enviado. O candidato segue em análise.')}>

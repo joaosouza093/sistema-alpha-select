@@ -48,7 +48,6 @@ describe('etapas configuráveis', () => {
     // Pula a etapa nova: só administrador.
     expect((await move(staff.agent, 3)).statusCode).toBe(422);
     expect((await move(staff.agent, tecnico)).statusCode).toBe(200);
-    expect((await admin.post(`/api/applications/${app}/decision`, { decision: 'aprovado', expectedVersion: await version() })).statusCode).toBe(422);
 
     // Não desativa etapa com candidato em avaliação; nem a de aprovação; nem exclui etapa usada.
     expect((await admin.patch(`/api/stages/${tecnico}`, { isActive: false })).statusCode).toBe(409);

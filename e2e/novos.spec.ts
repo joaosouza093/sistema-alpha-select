@@ -336,13 +336,15 @@ test.describe('telas novas', () => {
     await page.goto(`/participacoes/${app.id}?aba=triagem`);
     await page.getByRole('button', { name: 'Enviar ao cliente' }).click();
     const dialog = page.getByRole('dialog');
+    // Pedido de 29/11/2026: tudo vem marcado; a Alpha desmarca o que não deve ir.
     await expect(dialog.getByLabel(/^Currículo: curriculo\.pdf/)).toBeChecked();
-    await expect(dialog.getByLabel(/^Antecedentes criminais: antecedentes_criminais\.pdf/)).not.toBeChecked();
-    await dialog.getByLabel(/^Antecedentes criminais/).check();
+    await expect(dialog.getByLabel(/^Antecedentes criminais: antecedentes_criminais\.pdf/)).toBeChecked();
+    await expect(dialog.getByLabel('Telefone')).toBeChecked();
+    await dialog.getByLabel(/^Antecedentes criminais/).uncheck();
     await dialog.getByRole('button', { name: 'Enviar', exact: true }).click();
     await expect(page.getByText(/enviado\(s\) ao cliente/)).toBeVisible();
-    const docs = await apiCall<{ items: { sharedWithClient: boolean }[] }>(page, 'GET', `/api/applications/${app.id}/candidate-documents`);
-    expect(docs.items.map((d) => d.sharedWithClient)).toEqual([true, true]);
+    const docs = await apiCall<{ items: { kind: string; sharedWithClient: boolean }[] }>(page, 'GET', `/api/applications/${app.id}/candidate-documents`);
+    expect(docs.items.filter((d) => d.sharedWithClient).map((d) => d.kind)).toEqual(['curriculo']);
   });
 
   test('candidato com cadastro se candidata a outra vaga sem preencher tudo de novo', async ({ page }) => {
@@ -378,5 +380,47 @@ test.describe('telas novas', () => {
     await form.getByRole('button', { name: 'Enviar candidatura' }).click();
     await expect(visitor.getByText(/Candidatura enviada para a vaga/)).toBeVisible();
     await expect(visitor.getByText('Candidatura enviada', { exact: true }).first()).toBeVisible();
+  });
+  test('cliente avalia pela lista (Aprovar) e o administrador arquiva e exclui processo', async ({ page }) => {
+    const c = creds();
+    await login(page, c.admin);
+    const procs = await apiCall<{ items: { id: string; title: string }[] }>(page, 'GET', `/api/processes?q=${encodeURIComponent('Analista Administrativo')}`);
+    const p1 = procs.items[0]!.id;
+    const members = await apiCall<{ items: { userId: string; fullName: string }[] }>(page, 'GET', `/api/processes/${p1}/members`);
+    const rh = members.items.find((m) => m.fullName === 'RH Interno Alfa')!;
+    await apiCall(page, 'PUT', `/api/processes/${p1}/members/${rh.userId}`, { canMoveStage: true, canDecide: true, canComment: true });
+    const name = `Pessoa Lista ${randomBytes(2).toString('hex')}`;
+    const cand = await apiCall<{ id: string }>(page, 'POST', '/api/candidates', { fullName: name, email: `lista.${c.suffix}.${randomBytes(3).toString('hex')}@exemplo.invalid`, confirmDuplicate: true });
+    const inc = await apiCall<{ releasedToClient: boolean }>(page, 'POST', '/api/applications', { candidateId: cand.id, processId: p1, releaseToClient: true });
+    expect(inc.releasedToClient).toBe(true);
+
+    // Processo novo para arquivar e excluir pela lista.
+    const detail = await apiCall<{ companyId: string }>(page, 'GET', `/api/processes/${p1}`);
+    const title = `Processo descartável ${randomBytes(2).toString('hex')}`;
+    await apiCall(page, 'POST', '/api/processes', { companyId: detail.companyId, title, description: null });
+    await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link', { name: 'Processos seletivos' }).click();
+    await page.getByLabel('Situação').selectOption('');
+    const row = page.getByRole('row', { name: new RegExp(title) });
+    await row.getByRole('button', { name: 'Arquivar' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Arquivar' }).click();
+    await expect(page.getByRole('row', { name: new RegExp(title) })).toHaveCount(0);
+    await page.getByLabel('Situação').selectOption('arquivado');
+    await page.getByRole('row', { name: new RegExp(title) }).getByRole('button', { name: 'Excluir' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByRole('textbox').fill('EXCLUIR');
+    await dlg.getByRole('button', { name: 'Excluir definitivamente' }).click();
+    await expect(page.getByText(/Processo excluído/)).toBeVisible();
+    await expect(page.getByRole('row', { name: new RegExp(title) })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Sair' }).click();
+    await login(page, c.rhAlfa);
+    await page.goto(`/processos/${p1}`);
+    const card = page.getByRole('article', { name: `Candidato ${name}` });
+    await expect(page.getByText(/Arraste um cartão/)).toHaveCount(0);
+    await card.getByRole('button', { name: 'Aprovar' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Aprovar' }).click();
+    await expect(page.getByText(/aprovado\(a\)\. A Alpha Select foi avisada/)).toBeVisible();
+    const done = page.locator('section', { has: page.getByRole('heading', { name: /^Já avaliados/ }) });
+    await expect(done.getByRole('article', { name: `Candidato ${name}` }).getByText('Aprovado', { exact: true })).toBeVisible();
   });
 });
