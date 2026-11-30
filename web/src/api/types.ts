@@ -173,6 +173,9 @@ export interface CandidateApplication {
   decision: Decision;
   ownerName: string | null;
   updatedAt: string;
+  version: number;
+  archivedAt: string | null;
+  sentAt: string | null;
 }
 
 export interface Candidate {
@@ -225,6 +228,7 @@ export interface Application {
   source?: 'interno' | 'portal';
   decisionReason?: Reason | null;
   sentAt?: string | null;
+  archivedAt?: string | null;
   shareEmail?: boolean;
   sharePhone?: boolean;
   shareSalary?: boolean;
@@ -343,6 +347,13 @@ export interface ChargeRow {
   gatewayPending: boolean;
   paidVia: 'manual' | 'asaas' | null;
   files: BillingFile[];
+  /** Candidato aprovado e garantia (pedido de 29/11/2026). */
+  applicationId?: string | null;
+  candidateName?: string | null;
+  processTitle?: string | null;
+  guaranteeDays?: 30 | 45 | null;
+  guaranteeStart?: string | null;
+  guaranteeEnd?: string | null;
 }
 
 export interface ChargeDetail extends ChargeRow {
@@ -557,6 +568,13 @@ export interface ClientCharge {
   paidAt: string | null;
   situacao: ChargeSituacao;
   files: BillingFile[];
+  /** Candidato aprovado e garantia (pedido de 29/11/2026). */
+  applicationId?: string | null;
+  candidateName?: string | null;
+  processTitle?: string | null;
+  guaranteeDays?: 30 | 45 | null;
+  guaranteeStart?: string | null;
+  guaranteeEnd?: string | null;
 }
 
 export interface ClientFinance {

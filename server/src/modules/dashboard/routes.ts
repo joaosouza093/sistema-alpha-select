@@ -70,7 +70,7 @@ export function registerDashboardRoutes(app: FastifyInstance, deps: Deps) {
                join processes p on p.id = a.process_id
                join stages st on st.id = a.stage_id
                join shared_application_candidates s on s.application_id = a.id
-              where a.sent_at is not null and a.decision = 'pendente' and p.status = 'em_andamento'
+              where a.sent_at is not null and a.decision = 'pendente' and p.status = 'em_andamento' and a.archived_at is null
               order by a.stage_changed_at limit 50`,
           )).rows
         : [];

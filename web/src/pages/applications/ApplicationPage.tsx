@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
 import type { Application, Evaluation, Intake, Reason, TriageStatus, Comment, Decision, DocumentRow, HistoryItem, Stage, Visibility } from '../../api/types';
@@ -13,6 +13,7 @@ import { DocumentPreview } from '../../components/DocumentPreview';
 import { daysSince, decisionLabel, docKindLabel, fmtDateTime, fmtMoney, fmtPhone, fmtScore, fmtSize, reasonLabel, triageLabel } from '../../lib/format';
 import { SendLeadsModal } from '../../components/SendLeadsModal';
 import { FeedbackCard, InterviewsCard } from './ClientPanels';
+import { ParticipationActions } from '../../components/ParticipationActions';
 
 type Tab = 'candidato' | 'triagem' | 'etapa' | 'documentos' | 'comentarios' | 'historico';
 
@@ -23,6 +24,7 @@ export function ApplicationPage() {
   const tab = (params.get('aba') as Tab) || 'candidato';
   const q = useQuery({ queryKey: ['application', id], queryFn: () => api.get<Application>(`/api/applications/${id}`) });
   const { isAlpha } = useAuth();
+  const nav = useNavigate();
   const stages = useQuery({ queryKey: ['stages'], queryFn: () => api.get<{ items: Stage[] }>('/api/stages'), staleTime: Infinity });
 
   if (q.isLoading || stages.isLoading) return <Loading />;
@@ -48,10 +50,19 @@ export function ApplicationPage() {
             <span className="badge badge-brand">Etapa: {a.stageName}</span>
             <DecisionBadge decision={a.decision} />
             {isAlpha && !a.sentAt && <span className="badge">Ainda não enviado ao cliente</span>}
+            {a.archivedAt && <span className="badge badge-warning">Arquivada</span>}
             <StatusBadge status={a.process.status} />
           </span>
         }
-        actions={a.candidateId && <Link className="btn" to={`/candidatos/${a.candidateId}`}>Cadastro completo</Link>}
+        actions={
+          <span className="row">
+            {isAlpha && a.process.status === 'em_andamento' && (
+              <ParticipationActions applicationId={a.id} version={a.version} archived={!!a.archivedAt} candidateName={a.candidateName}
+                processTitle={a.process.title} onChanged={() => q.refetch()} onRemoved={() => nav(`/processos/${a.process.id}`)} />
+            )}
+            {a.candidateId && <Link className="btn" to={`/candidatos/${a.candidateId}`}>Cadastro completo</Link>}
+          </span>
+        }
       />
       <Tabs label="Seções da participação" tabs={tabs} value={tab} onChange={(t) => setParams({ aba: t }, { replace: true })} />
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>

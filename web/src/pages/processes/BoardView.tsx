@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Board, BoardCard } from '../../api/types';
-import { Button, DecisionBadge, Empty } from '../../components/ui';
+import { api } from '../../api/client';
+import { Button, ConfirmDialog, DecisionBadge, Empty, Modal, SelectField, TextArea, useToast } from '../../components/ui';
 import { MoveDialog } from '../../components/MoveDialog';
 import { SendLeadsModal } from '../../components/SendLeadsModal';
 import { useAuth } from '../../auth/AuthContext';
 import { daysSince, fmtScore, reasonLabel, triageLabel } from '../../lib/format';
+import type { Reason } from '../../api/types';
 
 const triageBadge = { em_triagem: 'badge-info', aprovado_interno: 'badge-success', reprovado_interno: 'badge-danger' } as const;
 
@@ -29,6 +31,9 @@ export function BoardView({ board }: { board: Board }) {
       else n.add(id);
       return n;
     });
+
+  // Cliente: lista simples para avaliar (sem colunas e sem arrastar), pedido de 29/11/2026.
+  if (!isAlpha) return <ClientList board={board} />;
 
   if (cards.length === 0) {
     return (
@@ -182,6 +187,109 @@ export function BoardView({ board }: { board: Board }) {
             void qc.invalidateQueries({ queryKey: ['board', process.id] });
           }}
         />
+      )}
+    </>
+  );
+}
+
+/** Painel do cliente: todos os candidatos disponibilizados, com Visualizar, Aprovar e Reprovar. */
+function ClientList({ board }: { board: Board }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { process, stages, cards } = board;
+  const canDecide = process.permissions.canDecide && process.status === 'em_andamento';
+  const [approving, setApproving] = useState<BoardCard | null>(null);
+  const [refusing, setRefusing] = useState<BoardCard | null>(null);
+  const [reason, setReason] = useState<Reason | ''>('');
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const stageName = (id: number) => stages.find((s) => s.id === id)?.name ?? '';
+
+  const decide = async (c: BoardCard, decision: 'aprovado' | 'reprovado') => {
+    setBusy(true);
+    try {
+      await api.post(`/api/applications/${c.id}/decision`, { decision, expectedVersion: c.version, reason: decision === 'reprovado' ? reason : undefined });
+      if (comment.trim()) await api.post(`/api/applications/${c.id}/comments`, { body: comment.trim(), visibility: 'shared' }).catch(() => undefined);
+      toast.success(decision === 'aprovado' ? `${c.candidateName} aprovado(a). A Alpha Select foi avisada.` : 'Retorno registrado: não aprovado.');
+      setApproving(null);
+      setRefusing(null);
+      setReason('');
+      setComment('');
+      await qc.invalidateQueries({ queryKey: ['board', process.id] });
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (cards.length === 0) {
+    return (
+      <div className="card">
+        <Empty title="Nenhum candidato para avaliar ainda">Os candidatos aparecem aqui assim que a Alpha Select os disponibilizar. Você também recebe um aviso por e-mail.</Empty>
+      </div>
+    );
+  }
+  const pending = cards.filter((c) => c.decision === 'pendente');
+  const done = cards.filter((c) => c.decision !== 'pendente');
+  const row = (c: BoardCard) => (
+    <article key={c.id} className="kcard client-card" aria-label={`Candidato ${c.candidateName}`}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div>
+          <Link to={`/participacoes/${c.id}`} className="kcard-title">{c.candidateName}</Link>
+          <div className="row" style={{ gap: 4, marginTop: 4 }}>
+            <DecisionBadge decision={c.decision} />
+            <span className="badge">{stageName(c.stageId)}</span>
+            <span className="muted small">{c.documentCount} {c.documentCount === 1 ? 'arquivo' : 'arquivos'} · {c.commentCount} {c.commentCount === 1 ? 'comentário' : 'comentários'}</span>
+          </div>
+          {c.decisionReason && <div className="kcard-meta"><span>Motivo: {reasonLabel[c.decisionReason]}</span></div>}
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          <Link className="btn btn-sm" to={`/participacoes/${c.id}`}>Visualizar</Link>
+          {canDecide && c.decision === 'pendente' && (
+            <>
+              <Button size="sm" variant="primary" onClick={() => setApproving(c)}>Aprovar</Button>
+              <Button size="sm" variant="danger" onClick={() => setRefusing(c)}>Reprovar</Button>
+            </>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+  return (
+    <>
+      <section className="card">
+        <div className="card-header"><h2>Para avaliar ({pending.length})</h2></div>
+        <div className="card-body stack" style={{ gap: 8 }}>
+          {pending.length === 0 ? <p className="muted" style={{ margin: 0 }}>Nenhum candidato aguardando seu retorno.</p> : pending.map(row)}
+        </div>
+      </section>
+      {done.length > 0 && (
+        <section className="card" style={{ marginTop: 16 }}>
+          <div className="card-header"><h2>Já avaliados ({done.length})</h2></div>
+          <div className="card-body stack" style={{ gap: 8 }}>{done.map(row)}</div>
+        </section>
+      )}
+      {approving && (
+        <ConfirmDialog title="Aprovar candidato" loading={busy} confirmLabel="Aprovar"
+          message={<div className="stack">
+            <span>Aprovar <strong>{approving.candidateName}</strong>? A Alpha Select é avisada e segue com a admissão.</span>
+            <TextArea label="Comentário para a Alpha Select (opcional)" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} maxLength={5000} />
+          </div>}
+          onConfirm={() => void decide(approving, 'aprovado')} onCancel={() => { setApproving(null); setComment(''); }} />
+      )}
+      {refusing && (
+        <Modal title={`Reprovar ${refusing.candidateName}`} onClose={() => { setRefusing(null); setReason(''); setComment(''); }}
+          footer={<><Button onClick={() => { setRefusing(null); setReason(''); setComment(''); }}>Cancelar</Button>
+            <Button variant="danger" loading={busy} disabled={!reason} onClick={() => void decide(refusing, 'reprovado')}>Reprovar</Button></>}>
+          <div className="stack">
+            <SelectField label="Motivo" value={reason} onChange={(e) => setReason(e.target.value as Reason)} required>
+              <option value="">Escolha o motivo</option>
+              {Object.entries(reasonLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </SelectField>
+            <TextArea label="Comentário para a Alpha Select (opcional)" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} maxLength={5000} />
+          </div>
+        </Modal>
       )}
     </>
   );

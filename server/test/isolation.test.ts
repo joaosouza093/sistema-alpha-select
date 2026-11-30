@@ -57,11 +57,11 @@ beforeAll(async () => {
     email: 'maria.exemplo@example.test',
     phone: '(11) 98888-7777',
   });
-  appA = await createApplication(staff.agent, candidate, processA);
-  appB = await createApplication(staff.agent, candidate, processB);
-
+  // Arquivos enviados antes das participações: o compartilhamento é escolhido por participação.
   docShared = json(await upload(staff.agent, candidate, 'curriculo.pdf', 'application/pdf', PDF)).id;
   docOnlyB = json(await upload(staff.agent, candidate, 'laudo.pdf', 'application/pdf', PDF)).id;
+  appA = await createApplication(staff.agent, candidate, processA);
+  appB = await createApplication(staff.agent, candidate, processB);
   await staff.agent.put(`/api/applications/${appA}/documents/${docShared}`, { sharedWithClient: true });
   await staff.agent.put(`/api/applications/${appB}/documents/${docShared}`, { sharedWithClient: true });
   await staff.agent.put(`/api/applications/${appB}/documents/${docOnlyB}`, { sharedWithClient: true });

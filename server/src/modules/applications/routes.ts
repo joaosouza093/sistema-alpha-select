@@ -8,7 +8,7 @@ import { AppError, conflict, forbidden, notFound, staleVersion } from '../../lib
 import { parse } from '../../lib/validate.js';
 import { zOptionalText, zText, zUuid } from '../../lib/normalize.js';
 import { loadProcess, processPermissions } from '../processes/routes.js';
-import { reasons } from '../leads/routes.js';
+import { notifyRelease, reasons, releaseToClient } from '../leads/routes.js';
 import { sendCandidateMessage } from '../messages/service.js';
 
 const decisions = ['pendente', 'aprovado', 'reprovado', 'desistiu'] as const;
@@ -42,10 +42,16 @@ export function registerApplicationRoutes(app: FastifyInstance, deps: Deps) {
   app.post('/api/applications', async (req, reply) => {
     if (!isAlpha(requireUser(req))) throw forbidden();
     const body = parse(
-      z.object({ candidateId: zUuid, processId: zUuid, ownerId: zUuid.nullish() }).strict(),
+      z.object({
+        candidateId: zUuid,
+        processId: zUuid,
+        ownerId: zUuid.nullish(),
+        /** Já disponibiliza ao cliente (contato, pretensão e arquivos) e avisa por e-mail. */
+        releaseToClient: z.boolean().default(false),
+      }).strict(),
       req.body,
     );
-    const id = await asUser(deps, req, async (db, user) => {
+    const created = await asUser(deps, req, async (db, user) => {
       const p = await loadProcess(db, body.processId);
       const perms = await processPermissions(db, user, body.processId);
       if (!perms.canAddCandidates) throw forbidden('Você não tem acesso para incluir candidatos neste processo.');
@@ -60,13 +66,20 @@ export function registerApplicationRoutes(app: FastifyInstance, deps: Deps) {
         `insert into applications (candidate_id, process_id, owner_id) values ($1, $2, $3) returning id`,
         [body.candidateId, body.processId, body.ownerId ?? null],
       );
-      await audit(db, req, 'application.created', 'application', rows[0]!.id, p.companyId, {
+      const id = rows[0]!.id;
+      await audit(db, req, 'application.created', 'application', id, p.companyId, {
         processId: body.processId,
+        releasedToClient: body.releaseToClient,
       });
-      return rows[0]!.id;
+      // Sem permissão de mover etapas, a inclusão acontece e o candidato fica na triagem interna.
+      if (!body.releaseToClient || !perms.canMoveStage) return { id, released: null };
+      const r = await releaseToClient(db, id, body.processId, user.id);
+      await audit(db, req, 'lead.sent', 'application', id, p.companyId, { automatic: true });
+      return { id, released: { applicationId: id, candidateId: r.candidateId }, title: p.title };
     });
+    if (created.released) await notifyRelease(deps, body.processId, created.title!, [created.released]);
     reply.code(201);
-    return { id };
+    return { id: created.id, releasedToClient: !!created.released };
   });
 
   app.get('/api/applications/:id', async (req) => {
@@ -78,7 +91,7 @@ export function registerApplicationRoutes(app: FastifyInstance, deps: Deps) {
         `select a.id, a.stage_id as "stageId", st.name as "stageName", a.decision, a.version,
                 a.owner_id as "ownerId", app.person_label(a.owner_id) as "ownerName", a.stage_changed_at as "stageChangedAt",
                 a.created_at as "createdAt", a.updated_at as "updatedAt", a.shared_summary as "sharedSummary", a.source,
-                a.decision_reason as "decisionReason", a.sent_at as "sentAt",
+                a.decision_reason as "decisionReason", a.sent_at as "sentAt", a.archived_at as "archivedAt",
                 a.share_email as "shareEmail", a.share_phone as "sharePhone", a.share_salary as "shareSalary",
                 s.candidate_id as "candidateId", s.full_name as "candidateName", s.email as "candidateEmail",
                 s.phone as "candidatePhone", s.salary_expectation as "candidateSalary"
@@ -141,7 +154,18 @@ export function registerApplicationRoutes(app: FastifyInstance, deps: Deps) {
     const reason = ['reprovado', 'desistiu'].includes(body.decision) ? body.reason! : null;
     const result = await asUser(deps, req, async (db) => {
       const a = await loadApp(db, id);
-      await versionedUpdate(db, id, body.expectedVersion, 'decision = $3, decision_reason = $4', [body.decision, reason]);
+      // Aprovar fora da etapa de aprovação (painel do cliente): vai direto para ela na mesma alteração.
+      const st = await db.query<{ approval: boolean; target: number | null }>(
+        `select s.is_approval as approval, (select id from stages where is_approval and is_active order by position limit 1) as target
+           from applications x join stages s on s.id = x.stage_id where x.id = $1`,
+        [id],
+      );
+      const jump = body.decision === 'aprovado' && st.rows[0] && !st.rows[0].approval && st.rows[0].target;
+      if (jump) {
+        await versionedUpdate(db, id, body.expectedVersion, 'decision = $3, decision_reason = $4, stage_id = $5', [body.decision, reason, st.rows[0]!.target]);
+      } else {
+        await versionedUpdate(db, id, body.expectedVersion, 'decision = $3, decision_reason = $4', [body.decision, reason]);
+      }
       await audit(db, req, 'application.decision', 'application', id, a.company_id, { decision: body.decision, reason });
       return { ok: true };
     });
@@ -201,15 +225,71 @@ export function registerApplicationRoutes(app: FastifyInstance, deps: Deps) {
     });
   });
 
+  /** Remove a participação (só ela): o cadastro do candidato e as outras vagas ficam intactos. */
   app.delete('/api/applications/:id', async (req) => {
-    if (!isAdmin(requireUser(req))) throw forbidden();
+    if (!isAlpha(requireUser(req))) throw forbidden();
     const { id } = parse(z.object({ id: zUuid }), req.params);
     return asUser(deps, req, async (db) => {
       const a = await loadApp(db, id);
-      await db.query('delete from applications where id = $1', [id]);
+      const { rowCount } = await db.query('delete from applications where id = $1', [id]);
+      if (!rowCount) throw forbidden('Somente quem participa do processo (ou o administrador) remove candidatos.');
       await audit(db, req, 'application.deleted', 'application', id, a.company_id);
       return { ok: true };
     });
+  });
+
+  /** Arquiva (tira do quadro, inclusive do cliente, e mantém o histórico) ou reativa a participação. */
+  app.post('/api/applications/:id/archive', async (req) => {
+    if (!isAlpha(requireUser(req))) throw forbidden();
+    const { id } = parse(z.object({ id: zUuid }), req.params);
+    const body = parse(z.object({ archived: z.boolean(), expectedVersion: zVersion }).strict(), req.body);
+    return asUser(deps, req, async (db, user) => {
+      const a = await loadApp(db, id);
+      await versionedUpdate(db, id, body.expectedVersion,
+        'archived_at = case when $3 then coalesce(archived_at, now()) end, archived_by = case when $3 then $4::uuid end',
+        [body.archived, user.id]);
+      await audit(db, req, body.archived ? 'application.archived' : 'application.unarchived', 'application', id, a.company_id);
+      return { ok: true };
+    });
+  });
+
+  /**
+   * Substitui o candidato da participação por outro no mesmo processo: a
+   * participação atual é arquivada e o novo candidato entra; se a atual já
+   * estava com o cliente, o novo também fica disponível a ele.
+   */
+  app.post('/api/applications/:id/replace', async (req, reply) => {
+    if (!isAlpha(requireUser(req))) throw forbidden();
+    const { id } = parse(z.object({ id: zUuid }), req.params);
+    const body = parse(z.object({ candidateId: zUuid, expectedVersion: zVersion }).strict(), req.body);
+    const r = await asUser(deps, req, async (db, user) => {
+      const a = await loadApp(db, id);
+      const p = await loadProcess(db, a.process_id);
+      const perms = await processPermissions(db, user, a.process_id);
+      if (!perms.canAddCandidates) throw forbidden('Você não tem acesso para incluir candidatos neste processo.');
+      const cur = await db.query<{ candidate_id: string; sent_at: Date | null }>('select candidate_id, sent_at from applications where id = $1', [id]);
+      if (cur.rows[0]!.candidate_id === body.candidateId) throw new AppError(422, 'invalid', 'Escolha outro candidato.');
+      const cand = await db.query('select 1 from candidates where id = $1', [body.candidateId]);
+      if (!cand.rowCount) throw notFound('Candidato não encontrado.');
+      const dup = await db.query('select 1 from applications where candidate_id = $1 and process_id = $2', [body.candidateId, a.process_id]);
+      if (dup.rowCount) throw conflict('O novo candidato já participa deste processo.');
+      await versionedUpdate(db, id, body.expectedVersion, 'archived_at = coalesce(archived_at, now()), archived_by = $3', [user.id]);
+      const ins = await db.query<{ id: string }>(
+        'insert into applications (candidate_id, process_id) values ($1, $2) returning id',
+        [body.candidateId, a.process_id],
+      );
+      const newId = ins.rows[0]!.id;
+      let released: { applicationId: string; candidateId: string } | null = null;
+      if (cur.rows[0]!.sent_at && perms.canMoveStage) {
+        const rel = await releaseToClient(db, newId, a.process_id, user.id);
+        released = { applicationId: newId, candidateId: rel.candidateId };
+      }
+      await audit(db, req, 'application.replaced', 'application', id, a.company_id, { newApplicationId: newId, releasedToClient: !!released });
+      return { newId, released, title: p.title, processId: a.process_id };
+    });
+    if (r.released) await notifyRelease(deps, r.processId, r.title, [r.released]);
+    reply.code(201);
+    return { id: r.newId, releasedToClient: !!r.released };
   });
 
   /** Quem pode ser responsável: participantes ativos do processo (e administradores, para a equipe). */

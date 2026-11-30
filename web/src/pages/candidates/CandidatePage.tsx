@@ -9,6 +9,7 @@ import {
   Tabs, TextField, usePageTitle, useToast,
 } from '../../components/ui';
 import { DocumentPreview } from '../../components/DocumentPreview';
+import { ParticipationActions, ReleaseCheckbox } from '../../components/ParticipationActions';
 import { fmtCpf, maritalLabel, sexLabel, docKindLabel, educationLabel, educationStatusLabel, fmtCep, fmtDateTime, fmtDay, fmtMoney, fmtPhone, fmtSize, templateLabel } from '../../lib/format';
 
 type Tab = 'dados' | 'participacoes' | 'documentos';
@@ -146,6 +147,8 @@ function DataTab({ c }: { c: Candidate }) {
 
 function ApplicationsTab({ c }: { c: Candidate }) {
   const [adding, setAdding] = useState(false);
+  const qc = useQueryClient();
+  const reload = () => qc.invalidateQueries({ queryKey: ['candidate', c.id] });
   const stages = useQuery({ queryKey: ['stages'], queryFn: () => api.get<{ items: Stage[] }>('/api/stages'), staleTime: Infinity });
   const stageName = (id: number) => stages.data?.items.find((s) => s.id === id)?.name ?? '';
   return (
@@ -157,7 +160,7 @@ function ApplicationsTab({ c }: { c: Candidate }) {
       {c.applications.length === 0 ? <Empty title="Ainda não participa de processos" /> : (
         <div className="table-wrap">
           <table className="table responsive">
-            <thead><tr><th>Processo</th><th>Empresa</th><th>Etapa</th><th>Decisão</th><th>Responsável</th><th>Situação</th></tr></thead>
+            <thead><tr><th>Processo</th><th>Empresa</th><th>Etapa</th><th>Decisão</th><th>Responsável</th><th>Situação</th><th>Ações</th></tr></thead>
             <tbody>
               {c.applications.map((a) => (
                 <tr key={a.id}>
@@ -166,7 +169,17 @@ function ApplicationsTab({ c }: { c: Candidate }) {
                   <td data-label="Etapa">{stageName(a.stageId)}</td>
                   <td data-label="Decisão"><DecisionBadge decision={a.decision} /></td>
                   <td data-label="Responsável">{a.ownerName ?? '—'}</td>
-                  <td data-label="Situação"><StatusBadge status={a.processStatus} /></td>
+                  <td data-label="Situação">
+                    <StatusBadge status={a.processStatus} />{' '}
+                    {a.archivedAt && <span className="badge">Arquivada</span>}
+                    {!a.archivedAt && a.sentAt && <span className="badge badge-info">Com o cliente</span>}
+                  </td>
+                  <td data-label="Ações">
+                    {a.processStatus === 'em_andamento' ? (
+                      <ParticipationActions applicationId={a.id} version={a.version} archived={!!a.archivedAt}
+                        candidateName={c.fullName} processTitle={a.processTitle} onChanged={reload} />
+                    ) : <span className="muted small">Processo encerrado</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -183,13 +196,14 @@ function AddToProcessModal({ c, onClose }: { c: Candidate; onClose: () => void }
   const toast = useToast();
   const processes = useQuery({ queryKey: ['processes-active'], queryFn: () => api.get<Page<ProcessRow>>('/api/processes?status=em_andamento&pageSize=100') });
   const [processId, setProcessId] = useState('');
+  const [release, setRelease] = useState(true);
   const [busy, setBusy] = useState(false);
   const already = new Set(c.applications.map((a) => a.processId));
   const add = async () => {
     setBusy(true);
     try {
-      const r = await api.post<{ id: string }>('/api/applications', { candidateId: c.id, processId });
-      toast.success('Candidato incluído no processo.');
+      const r = await api.post<{ id: string; releasedToClient: boolean }>('/api/applications', { candidateId: c.id, processId, releaseToClient: release });
+      toast.success(r.releasedToClient ? 'Candidato incluído e já disponível ao cliente, que foi avisado por e-mail.' : 'Candidato incluído no processo (triagem interna).');
       nav(`/participacoes/${r.id}`);
     } catch (e) {
       toast.error(e);
@@ -201,11 +215,13 @@ function AddToProcessModal({ c, onClose }: { c: Candidate; onClose: () => void }
     <Modal title="Incluir em processo seletivo" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={add} loading={busy} disabled={!processId}>Incluir</Button></>}>
       {processes.isLoading ? <Loading /> : (
-        <SelectField label="Processo em andamento" value={processId} onChange={(e) => setProcessId(e.target.value)}
-          hint="Uma participação própria é criada; nada do cadastro é compartilhado automaticamente.">
-          <option value="">Selecione…</option>
-          {processes.data?.items.filter((p) => !already.has(p.id)).map((p) => <option key={p.id} value={p.id}>{p.title} — {p.companyName}</option>)}
-        </SelectField>
+        <div className="stack">
+          <SelectField label="Processo em andamento" value={processId} onChange={(e) => setProcessId(e.target.value)}>
+            <option value="">Selecione…</option>
+            {processes.data?.items.filter((p) => !already.has(p.id)).map((p) => <option key={p.id} value={p.id}>{p.title} — {p.companyName}</option>)}
+          </SelectField>
+          <ReleaseCheckbox checked={release} onChange={setRelease} />
+        </div>
       )}
     </Modal>
   );

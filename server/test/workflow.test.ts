@@ -120,9 +120,20 @@ describe('regras de transição e permissões', () => {
     expect(r.statusCode).toBe(422);
   });
 
-  it('aprovação só pode ser registrada na etapa Aprovação', async () => {
-    const r = await admin.post(`/api/applications/${app}/decision`, { decision: 'aprovado', expectedVersion: await version() });
-    expect(r.statusCode).toBe(422);
+  it('aprovar fora da etapa de aprovação leva o candidato direto para ela; sem permissão de decidir, não aprova', async () => {
+    const company = await createCompany(admin);
+    const p = await createProcess(admin, company);
+    const gestor = await inviteUser(ctx, admin, 'client_manager', company);
+    const semDecisao = await inviteUser(ctx, admin, 'client_user', company);
+    await addMember(admin, p, gestor.id, { canMoveStage: false, canDecide: true });
+    await addMember(admin, p, semDecisao.id, { canMoveStage: false, canDecide: false });
+    const other = await createApplication(admin, await createCandidate(admin), p);
+    const v = async () => json(await admin.get(`/api/applications/${other}`)).version as number;
+    expect((await semDecisao.agent.post(`/api/applications/${other}/decision`, { decision: 'aprovado', expectedVersion: await v() })).statusCode).toBe(403);
+    // O gestor não move cartões, mas aprova: vai direto para a etapa de aprovação.
+    expect((await gestor.agent.post(`/api/applications/${other}/move`, { toStageId: 2, expectedVersion: await v() })).statusCode).toBe(403);
+    expect((await gestor.agent.post(`/api/applications/${other}/decision`, { decision: 'aprovado', expectedVersion: await v() })).statusCode).toBe(200);
+    expect(json(await admin.get(`/api/applications/${other}`))).toMatchObject({ decision: 'aprovado', stageName: 'Aprovação' });
   });
 
   it('decisão final impede mover etapa até ser reaberta', async () => {

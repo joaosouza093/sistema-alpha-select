@@ -8,6 +8,20 @@ import {
   fieldErrors, usePageTitle, useToast,
 } from '../../components/ui';
 import { BillingFileLink, BillingFilePicker, BillingFilesEditor, uploadBillingFile } from '../../components/BillingFiles';
+import { GuaranteeFields, guaranteePayload, type GuaranteeValue } from '../../components/GuaranteeFields';
+
+/** Linha "Candidato · processo · garantia" de uma cobrança ligada a um aprovado. */
+export function ChargeCandidateLine({ c }: { c: Pick<ChargeRow, 'candidateName' | 'processTitle' | 'guaranteeDays' | 'guaranteeStart' | 'guaranteeEnd'> }) {
+  if (!c.candidateName && !c.guaranteeDays) return null;
+  return (
+    <div className="small muted">
+      {c.candidateName && <>Candidato: <strong>{c.candidateName}</strong>{c.processTitle && <> · {c.processTitle}</>}</>}
+      {c.guaranteeDays && c.guaranteeStart && c.guaranteeEnd && (
+        <>{c.candidateName && ' · '}Garantia de {c.guaranteeDays} dias: {fmtDay(c.guaranteeStart)} a {fmtDay(c.guaranteeEnd)}</>
+      )}
+    </div>
+  );
+}
 import { fmtCents, fmtDateTime, fmtDay, noticeLabel, parseMoneyToCents, situacaoLabel } from '../../lib/format';
 
 const situacaoBadge: Record<ChargeSituacao, string> = {
@@ -109,6 +123,7 @@ export function BillingPage() {
                         <td data-label="Descrição">
                           {c.description}
                           {c.recurrence === 'mensal' && <> <span className="badge badge-brand">Mensal</span></>}
+                          <ChargeCandidateLine c={c} />
                           {c.remindersPaused && c.status === 'pendente' && <> <span className="badge">Avisos pausados</span></>}
                           {c.gatewayId && <> <span className="badge badge-info">Asaas</span></>}
                           {c.gatewayError && c.gatewayPending && <> <span className="badge badge-danger" title={c.gatewayError}>Erro no Asaas</span></>}
@@ -164,6 +179,7 @@ function NewChargeModal({ companies, onClose }: { companies: Company[]; onClose:
   const [paymentLink, setPaymentLink] = useState('');
   const [boleto, setBoleto] = useState<File | null>(null);
   const [nf, setNf] = useState<File | null>(null);
+  const [guarantee, setGuarantee] = useState<GuaranteeValue>({ applicationId: '', guaranteeDays: '', guaranteeStart: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const cents = parseMoneyToCents(amount);
@@ -198,6 +214,7 @@ function NewChargeModal({ companies, onClose }: { companies: Company[]; onClose:
         recurrence,
         paymentLink: paymentLink || null,
         deferNotice: files.length > 0,
+        ...(multi ? {} : guaranteePayload(guarantee)),
       });
       let emails = r.emails;
       if (files.length) {
@@ -231,7 +248,7 @@ function NewChargeModal({ companies, onClose }: { companies: Company[]; onClose:
   return (
     <Modal title="Nova cobrança" size="lg" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" onClick={save} loading={busy} disabled={!count || !cents || !dueDate || description.trim().length < 2}>
+        <Button variant="primary" onClick={save} loading={busy} disabled={!count || !cents || !dueDate || description.trim().length < 2 || (!multi && !!guarantee.guaranteeDays && !guarantee.guaranteeStart)}>
           Criar {count > 1 ? `${count} cobranças` : 'cobrança'}
         </Button></>}>
       <div className="stack">
@@ -275,6 +292,10 @@ function NewChargeModal({ companies, onClose }: { companies: Company[]; onClose:
           <BillingFilePicker id="nova-nf" kind="nota_fiscal" file={nf} onChange={setNf} disabled={multi} />
         </div>
         {multi && <span className="muted small">Com várias empresas, anexe o boleto e a nota fiscal depois, em cada cobrança.</span>}
+        {!multi && selected.size === 1 && (
+          <GuaranteeFields companyId={[...selected][0]!} value={guarantee} onChange={setGuarantee} />
+        )}
+        {errors.guaranteeStart && <span className="error" role="alert">{errors.guaranteeStart}</span>}
         {files.length > 0 && <span className="muted small">O e-mail da cobrança sai com os arquivos anexados, e a empresa também os vê em Financeiro.</span>}
       </div>
     </Modal>
@@ -348,6 +369,9 @@ function ChargeModal({ id, onClose, emailEnabled, today }: { id: string; onClose
             <div><div className="muted small">Empresa</div><strong>{c.companyName}</strong></div>
             <div><div className="muted small">Situação</div><SituacaoBadge s={c.situacao} /></div>
             <div><div className="muted small">Descrição</div>{c.description}{c.recurrence === 'mensal' && <> <span className="badge badge-brand">Mensal · parcela {c.seriesIndex + 1}</span></>}</div>
+            {(c.candidateName || c.guaranteeDays) && (
+              <div style={{ gridColumn: '1 / -1' }}><div className="muted small">Candidato e garantia</div><ChargeCandidateLine c={c} /></div>
+            )}
             <div><div className="muted small">Valor</div><strong>{fmtCents(c.amountCents)}</strong></div>
             <div><div className="muted small">Vencimento</div>{fmtDay(c.dueDate)}</div>
             <div><div className="muted small">E-mail de cobrança</div>{c.billingEmail}</div>
@@ -420,6 +444,11 @@ function EditChargeModal({ charge, onClose }: { charge: ChargeDetail; onClose: (
   const [dueDate, setDueDate] = useState(charge.dueDate);
   const [billingEmail, setBillingEmail] = useState(charge.billingEmail);
   const [paymentLink, setPaymentLink] = useState(charge.paymentLink ?? '');
+  const [guarantee, setGuarantee] = useState<GuaranteeValue>({
+    applicationId: charge.applicationId ?? '',
+    guaranteeDays: charge.guaranteeDays ? (String(charge.guaranteeDays) as '30' | '45') : '',
+    guaranteeStart: charge.guaranteeStart ?? '',
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const cents = parseMoneyToCents(amount);
@@ -428,6 +457,7 @@ function EditChargeModal({ charge, onClose }: { charge: ChargeDetail; onClose: (
     try {
       await api.patch(`/api/billing/charges/${charge.id}`, {
         expectedVersion: charge.version, description, amountCents: cents, dueDate, billingEmail, paymentLink: paymentLink || null,
+        ...guaranteePayload(guarantee),
       });
       toast.success('Cobrança atualizada.');
       await refresh();
@@ -441,7 +471,7 @@ function EditChargeModal({ charge, onClose }: { charge: ChargeDetail; onClose: (
   };
   return (
     <Modal title="Editar cobrança" onClose={onClose}
-      footer={<><Button onClick={onClose}>Voltar</Button><Button variant="primary" onClick={save} loading={busy} disabled={!cents || !dueDate}>Salvar</Button></>}>
+      footer={<><Button onClick={onClose}>Voltar</Button><Button variant="primary" onClick={save} loading={busy} disabled={!cents || !dueDate || (!!guarantee.guaranteeDays && !guarantee.guaranteeStart)}>Salvar</Button></>}>
       <div className="stack">
         <TextField label="Descrição" value={description} onChange={(e) => setDescription(e.target.value)} error={errors.description} maxLength={200} required />
         <div className="grid grid-2">
@@ -450,6 +480,8 @@ function EditChargeModal({ charge, onClose }: { charge: ChargeDetail; onClose: (
         </div>
         <TextField label="E-mail de cobrança" type="email" value={billingEmail} onChange={(e) => setBillingEmail(e.target.value)} error={errors.billingEmail} required />
         <TextField label="Link de pagamento" value={paymentLink} onChange={(e) => setPaymentLink(e.target.value)} error={errors.paymentLink} placeholder="https://..." />
+        <GuaranteeFields companyId={charge.companyId} value={guarantee} onChange={setGuarantee} />
+        {errors.guaranteeStart && <span className="error" role="alert">{errors.guaranteeStart}</span>}
         <span className="muted small">Ao mudar o vencimento, os lembretes seguem a nova data.</span>
       </div>
     </Modal>

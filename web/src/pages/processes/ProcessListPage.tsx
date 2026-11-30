@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PublicationBadge } from './JobPanel';
 import { api, qs } from '../../api/client';
 import type { Company, Page, ProcessRow, ProcessStatus } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  Button, Empty, ErrorState, Loading, Modal, PageHeader, Pagination, SelectField, StatusBadge, TextArea, TextField,
+  Button, ConfirmDialog, Empty, ErrorState, Loading, Modal, PageHeader, Pagination, SelectField, StatusBadge, TextArea, TextField,
   fieldErrors, usePageTitle, useToast,
 } from '../../components/ui';
 import { fmtDate, statusLabel } from '../../lib/format';
@@ -48,7 +48,7 @@ export function ProcessListPage() {
           <div className="filters" style={{ width: '100%' }}>
             <TextField label="Buscar por título" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} type="search" />
             <SelectField label="Situação" value={status} onChange={(e) => { setStatus(e.target.value as ProcessStatus | ''); setPage(1); }}>
-              <option value="">Todas</option>
+              <option value="">Todas (sem arquivados)</option>
               {Object.entries(statusLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </SelectField>
             {isAlpha && (
@@ -66,7 +66,7 @@ export function ProcessListPage() {
             <div className="table-wrap">
               <table className="table responsive">
                 <thead>
-                  <tr><th>Processo</th><th>Empresa</th><th>Situação</th><th>Candidatos</th><th>Em avaliação</th><th>Atualizado</th></tr>
+                  <tr><th>Processo</th><th>Empresa</th><th>Situação</th><th>Candidatos</th><th>Em avaliação</th><th>Atualizado</th>{isAdmin && <th>Ações</th>}</tr>
                 </thead>
                 <tbody>
                   {list.data!.items.map((p) => (
@@ -77,6 +77,7 @@ export function ProcessListPage() {
                       <td data-label="Candidatos">{p.candidateCount}</td>
                       <td data-label="Em avaliação">{p.openCount}</td>
                       <td data-label="Atualizado">{fmtDate(p.updatedAt)}</td>
+                      {isAdmin && <td data-label="Ações"><ProcessActions p={p} /></td>}
                     </tr>
                   ))}
                 </tbody>
@@ -88,6 +89,53 @@ export function ProcessListPage() {
       </section>
       {creating && <NewProcessModal companies={companies.data?.items.filter((c) => c.isActive) ?? []} onClose={() => setCreating(false)} />}
     </>
+  );
+}
+
+/** Arquivar/reativar e excluir (administrador), com confirmação. */
+function ProcessActions({ p }: { p: ProcessRow }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [confirm, setConfirm] = useState<'arquivar' | 'excluir' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const archived = p.status === 'arquivado';
+  const run = async () => {
+    setBusy(true);
+    try {
+      if (confirm === 'excluir') {
+        const r = await api.delete<{ applications: number }>(`/api/processes/${p.id}`);
+        toast.success(`Processo excluído (${r.applications} participação(ões) removida(s)). Os cadastros dos candidatos foram mantidos.`);
+      } else {
+        const cur = await api.get<{ version: number }>(`/api/processes/${p.id}`);
+        await api.patch(`/api/processes/${p.id}`, { expectedVersion: cur.version, status: archived ? 'em_andamento' : 'arquivado' });
+        toast.success(archived ? 'Processo reativado.' : 'Processo arquivado. Ele continua disponível no filtro "Arquivado".');
+      }
+      setConfirm(null);
+      await qc.invalidateQueries({ queryKey: ['processes'] });
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="row" style={{ gap: 6 }}>
+      <Button size="sm" onClick={() => setConfirm('arquivar')}>{archived ? 'Reativar' : 'Arquivar'}</Button>
+      <Button size="sm" variant="danger" onClick={() => setConfirm('excluir')}>Excluir</Button>
+      {confirm === 'arquivar' && (
+        <ConfirmDialog title={archived ? 'Reativar processo' : 'Arquivar processo'} loading={busy} confirmLabel={archived ? 'Reativar' : 'Arquivar'}
+          message={archived ? <>Reativar <strong>{p.title}</strong>? Ele volta para a lista de processos em andamento.</>
+            : <>Arquivar <strong>{p.title}</strong>? Ele sai da lista principal e fica disponível no filtro de situação "Arquivado". Nada é apagado.</>}
+          onConfirm={run} onCancel={() => setConfirm(null)} />
+      )}
+      {confirm === 'excluir' && (
+        <ConfirmDialog title="Excluir processo" danger loading={busy} confirmLabel="Excluir definitivamente" requireText="EXCLUIR"
+          message={<>Excluir <strong>{p.title}</strong> ({p.candidateCount} candidato(s))? As participações, etapas, comentários e entrevistas
+            deste processo são apagados e não podem ser recuperados. Os cadastros dos candidatos continuam no banco de talentos.
+            Para guardar o histórico, use <strong>Arquivar</strong>.</>}
+          onConfirm={run} onCancel={() => setConfirm(null)} />
+      )}
+    </span>
   );
 }
 

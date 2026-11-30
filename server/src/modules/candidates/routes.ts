@@ -193,7 +193,7 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
       const apps = await db.query(
         `select a.id, a.process_id as "processId", p.title as "processTitle", co.name as "companyName",
                 p.status as "processStatus", a.stage_id as "stageId", a.decision, o.full_name as "ownerName",
-                a.updated_at as "updatedAt"
+                a.updated_at as "updatedAt", a.version, a.archived_at as "archivedAt", a.sent_at as "sentAt"
            from applications a
            join processes p on p.id = a.process_id
            join companies co on co.id = p.company_id

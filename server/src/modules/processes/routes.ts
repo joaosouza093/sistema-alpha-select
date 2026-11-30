@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Deps, AuthUser } from '../../lib/context.js';
 import { asUser, audit, isAdmin, isAlpha, requireUser } from '../../lib/context.js';
-import type { Db } from '../../lib/db.js';
+import { withTx, type Db } from '../../lib/db.js';
+import { insertAudit } from '../auth/service.js';
 import { forbidden, notFound, staleVersion } from '../../lib/errors.js';
 import { parse } from '../../lib/validate.js';
 import { likePattern, zOptionalText, zPage, zText, zUuid } from '../../lib/normalize.js';
@@ -98,6 +99,7 @@ export function registerProcessRoutes(app: FastifyInstance, deps: Deps) {
       const w = new Where();
       if (q.q) w.add('p.title ilike ?', likePattern(q.q));
       if (q.status) w.add('p.status = ?', q.status);
+      else w.raw("p.status <> 'arquivado'"); // arquivados só pelo filtro de situação
       if (q.companyId) w.add('p.company_id = ?', q.companyId);
       const total = await db.query<{ n: number }>(`select count(*)::int as n from processes p ${w.clause}`, w.params);
       const lim = w.param(q.pageSize);
@@ -105,8 +107,8 @@ export function registerProcessRoutes(app: FastifyInstance, deps: Deps) {
       const { rows } = await db.query(
         `select p.id, p.title, p.status, p.publication, p.company_id as "companyId", c.name as "companyName",
                 p.updated_at as "updatedAt",
-                (select count(*)::int from applications a where a.process_id = p.id) as "candidateCount",
-                (select count(*)::int from applications a where a.process_id = p.id and a.decision = 'pendente') as "openCount"
+                (select count(*)::int from applications a where a.process_id = p.id and a.archived_at is null) as "candidateCount",
+                (select count(*)::int from applications a where a.process_id = p.id and a.decision = 'pendente' and a.archived_at is null) as "openCount"
            from processes p join companies c on c.id = p.company_id
            ${w.clause}
           order by (p.status = 'em_andamento') desc, p.updated_at desc
@@ -174,6 +176,24 @@ export function registerProcessRoutes(app: FastifyInstance, deps: Deps) {
       });
       return { ok: true };
     });
+  });
+
+  /**
+   * Exclui o processo e as participações dele (administrador, com confirmação
+   * na tela). Os cadastros dos candidatos e as outras vagas ficam intactos.
+   */
+  app.delete('/api/processes/:id', async (req) => {
+    const u = requireUser(req);
+    if (!isAdmin(u)) throw forbidden();
+    const { id } = parse(z.object({ id: zUuid }), req.params);
+    const p = await asUser(deps, req, (db) => loadProcess(db, id));
+    const removed = await withTx(deps.pools.owner, async (db) => {
+      const apps = await db.query('delete from applications where process_id = $1', [id]);
+      await db.query('delete from processes where id = $1', [id]);
+      await insertAudit(db, u.id, 'process.deleted', 'process', id, req.ip, { title: p.title, companyId: p.companyId, applications: apps.rowCount ?? 0 });
+      return apps.rowCount ?? 0;
+    });
+    return { ok: true, applications: removed };
   });
 
   // ------------------------------------------------------------------ participantes autorizados
@@ -275,7 +295,7 @@ export function registerProcessRoutes(app: FastifyInstance, deps: Deps) {
            from applications a
            left join application_evaluations e on e.application_id = a.id
            join shared_application_candidates s on s.application_id = a.id
-          where a.process_id = $1
+          where a.process_id = $1 and a.archived_at is null
           order by a.stage_changed_at`,
         [id, process.slaDays],
       );

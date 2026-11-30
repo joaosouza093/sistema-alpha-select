@@ -43,6 +43,14 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: Deps) {
            values ($1, $2, $3, $4, $5, $6, $7, app.uid()) returning id`,
           [candidateId, kind, storageKey, originalName, storedMime, size, file.sha256],
         );
+        // Novo anexo vai junto para as empresas que já recebem o candidato (participações enviadas e ativas).
+        await db.query(
+          `insert into application_documents (application_id, document_id, candidate_id, shared_with_client)
+           select a.id, $2, a.candidate_id, true from applications a
+            where a.candidate_id = $1 and a.sent_at is not null and a.archived_at is null and app.can_view_process(a.process_id)
+           on conflict (application_id, document_id) do nothing`,
+          [candidateId, rows[0]!.id],
+        );
         // Grava o arquivo definitivo dentro da transação: se falhar, o registro é desfeito.
         await storage.commitTmp(tmp, storageKey);
         committedKey = storageKey;
