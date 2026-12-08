@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { BillingFile, BillingFileKind } from '../api/types';
 import { fmtSize } from '../lib/format';
+import { useAuth } from '../auth/AuthContext';
 import { Button, ConfirmDialog, useToast } from './ui';
 
 export const billingFileLabel: Record<BillingFileKind, string> = { boleto: 'Boleto', nota_fiscal: 'Nota fiscal', contrato: 'Contrato' };
@@ -61,12 +62,19 @@ export function BillingFilesEditor({ uploadUrl, kinds, files, onChanged, disable
   disabled?: boolean;
 }) {
   const toast = useToast();
+  const { maxUploadMb } = useAuth();
   const [busy, setBusy] = useState<BillingFileKind | null>(null);
   const [removing, setRemoving] = useState<BillingFile | null>(null);
   const inputs = useRef<Partial<Record<BillingFileKind, HTMLInputElement | null>>>({});
 
   const send = async (kind: BillingFileKind, f: File | undefined) => {
     if (!f) return;
+    if (f.size > maxUploadMb * 1024 * 1024) {
+      toast.error(new Error(`O arquivo tem ${fmtSize(f.size)} e o limite é ${maxUploadMb} MB. Reduza ou comprima o arquivo e envie de novo.`));
+      const el = inputs.current[kind];
+      if (el) el.value = '';
+      return;
+    }
     setBusy(kind);
     try {
       await uploadBillingFile(uploadUrl, f, kind === 'contrato' ? undefined : kind);

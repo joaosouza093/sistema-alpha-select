@@ -28,7 +28,8 @@ const publicCols = `p.public_slug as slug, p.title, p.job_location as location, 
 
 export const publishedWhere = `p.publication = 'publicada' and p.status = 'em_andamento' and c.is_active`;
 
-export const zAnswers = z.array(z.object({ id: z.string().max(16), answer: z.enum(['sim', 'nao']) }).strict()).max(10).default([]);
+/** Resposta: "sim"/"nao" ou, em pergunta de resposta livre, o texto digitado. */
+export const zAnswers = z.array(z.object({ id: z.string().max(16), answer: z.string().trim().max(1000) }).strict()).max(10).default([]);
 
 const zApplicationBase = zProfile
   .extend({
@@ -52,8 +53,10 @@ type ApplicationInput = z.infer<typeof zApplicationBase>;
 /** Respostas às perguntas da vaga, com o resultado das eliminatórias. Exige todas respondidas. */
 export function screenAnswers(questions: ScreeningQuestion[], given: z.infer<typeof zAnswers>) {
   const answers = questions.map((q) => {
-    const a = given.find((x) => x.id === q.id);
-    return { id: q.id, text: q.text, eliminatory: q.eliminatory, expected: q.expected, answer: a?.answer ?? null };
+    const type = q.type ?? 'sim_nao';
+    const given1 = given.find((x) => x.id === q.id)?.answer?.trim() || null;
+    const answer = type === 'texto' ? given1 : given1 === 'sim' || given1 === 'nao' ? given1 : null;
+    return { id: q.id, text: q.text, type, eliminatory: type === 'sim_nao' && q.eliminatory, expected: q.expected, answer };
   });
   if (answers.some((a) => a.answer === null)) throw new AppError(422, 'invalid', 'Responda todas as perguntas.');
   return { answers, screeningFailed: answers.some((a) => a.eliminatory && a.answer !== a.expected) };
@@ -81,7 +84,7 @@ export function registerPublicRoutes(app: FastifyInstance, deps: Deps) {
     const job = rows[0];
     if (!job) throw notFound('Vaga não encontrada ou encerrada.');
     // Somente o texto das perguntas: a resposta esperada nunca sai do servidor.
-    return { ...job, questions: job.questions.map((q) => ({ id: q.id, text: q.text })) };
+    return { ...job, questions: job.questions.map((q) => ({ id: q.id, text: q.text, type: q.type ?? 'sim_nao' })) };
   });
 
   /** Candidatura a uma vaga publicada (multipart: campo "dados" em JSON + arquivo "curriculo"). */

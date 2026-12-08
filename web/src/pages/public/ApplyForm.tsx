@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
 import { Alert, Button, Checkbox, TextField, fieldErrors } from '../../components/ui';
 import { parseMoneyToCents } from '../../lib/format';
+import { QuestionField, allAnswered, type PublicQuestion } from './QuestionField';
 import { ProfileFields, emptyProfile, portalProfileComplete, profilePayload, type ProfileValues } from '../../components/ProfileFields';
 
 const ACCEPT = '.pdf,.doc,.docx,.odt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text';
@@ -11,11 +12,11 @@ const ACCEPT = '.pdf,.doc,.docx,.odt,application/pdf,application/msword,applicat
  * Formulário de candidatura (com vaga) ou de banco de talentos (sem vaga).
  * Envia "dados" (JSON) antes do arquivo "curriculo".
  */
-export function ApplyForm({ endpoint, questions = [], title }: { endpoint: string; questions?: { id: string; text: string }[]; title: string }) {
+export function ApplyForm({ endpoint, questions = [], title }: { endpoint: string; questions?: PublicQuestion[]; title: string }) {
   const opts = useQuery({ queryKey: ['auth-options'], queryFn: () => api.get<{ maxUploadMb?: number }>('/api/auth/options'), staleTime: Infinity });
   const [f, setF] = useState({ fullName: '', email: '', phone: '', salary: '' });
   const [profile, setProfile] = useState<ProfileValues>(emptyProfile);
-  const [answers, setAnswers] = useState<Record<string, 'sim' | 'nao'>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [file, setFile] = useState<File | null>(null);
   const [accept, setAccept] = useState(false);
   const [whatsapp, setWhatsapp] = useState(false);
@@ -29,8 +30,8 @@ export function ApplyForm({ endpoint, questions = [], title }: { endpoint: strin
   const maxMb = opts.data?.maxUploadMb ?? 4;
   const tooBig = !!file && file.size > maxMb * 1024 * 1024;
   const salaryCents = f.salary ? parseMoneyToCents(f.salary) : null;
-  const allAnswered = questions.every((q) => answers[q.id]);
-  const ready = f.fullName.trim().length >= 2 && f.email && f.phone.trim() && portalProfileComplete(profile) && file && !tooBig && accept && allAnswered
+  const answeredAll = allAnswered(questions, answers);
+  const ready = f.fullName.trim().length >= 2 && f.email && f.phone.trim() && portalProfileComplete(profile) && file && !tooBig && accept && answeredAll
     && (!f.salary || salaryCents !== null);
 
   const submit = async (e: FormEvent) => {
@@ -45,7 +46,7 @@ export function ApplyForm({ endpoint, questions = [], title }: { endpoint: strin
       phone: f.phone || null,
       ...profilePayload(profile),
       salaryExpectation: salaryCents !== null ? salaryCents / 100 : null,
-      answers: questions.map((q) => ({ id: q.id, answer: answers[q.id] })),
+      answers: questions.map((q) => ({ id: q.id, answer: (answers[q.id] ?? '').trim() })),
       acceptPrivacy: accept,
       whatsappOptIn: whatsapp && !!f.phone,
       ...(website ? { website } : {}),
@@ -87,17 +88,7 @@ export function ApplyForm({ endpoint, questions = [], title }: { endpoint: strin
       <h3 className="form-section">Formação</h3>
       <ProfileFields value={profile} onChange={setProfile} errors={errors} required framed={false} sections={['education']} />
       {questions.map((q) => (
-        <fieldset key={q.id} className="question">
-          <legend>{q.text} <span aria-hidden>*</span></legend>
-          <div className="row">
-            {(['sim', 'nao'] as const).map((v) => (
-              <label key={v} className="checkbox">
-                <input type="radio" name={`q-${q.id}`} value={v} checked={answers[q.id] === v} onChange={() => setAnswers((a) => ({ ...a, [q.id]: v }))} required />
-                <span>{v === 'sim' ? 'Sim' : 'Não'}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <QuestionField key={q.id} q={q} name={`q-${q.id}`} value={answers[q.id]} onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))} />
       ))}
       <h3 className="form-section">Currículo</h3>
       <div className="field">

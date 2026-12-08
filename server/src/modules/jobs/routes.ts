@@ -15,6 +15,8 @@ export const publications = ['rascunho', 'publicada', 'pausada', 'encerrada'] as
 export interface ScreeningQuestion {
   id: string;
   text: string;
+  /** "sim_nao" (padrão, perguntas antigas não têm o campo) ou "texto" (resposta livre). */
+  type?: 'sim_nao' | 'texto';
   eliminatory: boolean;
   /** Resposta esperada quando eliminatória. Nunca enviada ao portal público. */
   expected: 'sim' | 'nao';
@@ -24,6 +26,7 @@ const zQuestion = z
   .object({
     id: z.string().regex(/^[a-z0-9]{4,16}$/).optional(),
     text: z.string().trim().min(3, 'Pergunta muito curta.').max(300),
+    type: z.enum(['sim_nao', 'texto']).default('sim_nao'),
     eliminatory: z.boolean(),
     expected: z.enum(['sim', 'nao']).default('sim'),
   })
@@ -93,7 +96,9 @@ export function registerJobRoutes(app: FastifyInstance, deps: Deps) {
     const questions: ScreeningQuestion[] = body.screeningQuestions.map((q) => ({
       id: q.id ?? randomBytes(4).toString('hex'),
       text: q.text,
-      eliminatory: q.eliminatory,
+      type: q.type,
+      // Resposta livre não elimina ninguém.
+      eliminatory: q.type === 'texto' ? false : q.eliminatory,
       expected: q.expected,
     }));
     if (new Set(questions.map((q) => q.id)).size !== questions.length) {

@@ -237,10 +237,10 @@ function JobForm({ process, job }: { process: Process; job: JobConfig }) {
         <div className="card-header">
           <div>
             <h2>Perguntas da candidatura</h2>
-            <p className="muted small" style={{ margin: 0 }}>Respostas “sim” ou “não”. As eliminatórias marcam o candidato no quadro; a decisão continua sendo da equipe.</p>
+            <p className="muted small" style={{ margin: 0 }}>Respostas “sim ou não” ou livres (o candidato escreve). As eliminatórias marcam o candidato no quadro; a decisão continua sendo da equipe.</p>
           </div>
           {canManage && questions.length < 10 && (
-            <Button size="sm" onClick={() => setQuestions((q) => [...q, { text: '', eliminatory: false, expected: 'sim' }])}>Adicionar pergunta</Button>
+            <Button size="sm" onClick={() => setQuestions((q) => [...q, { text: '', type: 'sim_nao', eliminatory: false, expected: 'sim' }])}>Adicionar pergunta</Button>
           )}
         </div>
         <div className="card-body stack">
@@ -249,8 +249,15 @@ function JobForm({ process, job }: { process: Process; job: JobConfig }) {
             <div key={q.id ?? `novo-${i}`} className="stack" style={{ gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
               <TextField label={`Pergunta ${i + 1}`} value={q.text} maxLength={300} disabled={ro} onChange={(e) => updateQ(i, { text: e.target.value })} />
               <div className="row">
-                <Checkbox label="Eliminatória" checked={q.eliminatory} disabled={ro} onChange={(e) => updateQ(i, { eliminatory: e.target.checked })} />
-                {q.eliminatory && (
+                <SelectField label="Tipo de resposta" value={q.type ?? 'sim_nao'} disabled={ro}
+                  onChange={(e) => updateQ(i, { type: e.target.value as 'sim_nao' | 'texto', ...(e.target.value === 'texto' ? { eliminatory: false } : {}) })}>
+                  <option value="sim_nao">Sim ou não</option>
+                  <option value="texto">Resposta livre (o candidato escreve)</option>
+                </SelectField>
+                {(q.type ?? 'sim_nao') === 'sim_nao' && (
+                  <Checkbox label="Eliminatória" checked={q.eliminatory} disabled={ro} onChange={(e) => updateQ(i, { eliminatory: e.target.checked })} />
+                )}
+                {q.eliminatory && (q.type ?? 'sim_nao') === 'sim_nao' && (
                   <SelectField label="Resposta exigida" value={q.expected} disabled={ro} onChange={(e) => updateQ(i, { expected: e.target.value as 'sim' | 'nao' })}>
                     <option value="sim">Sim</option>
                     <option value="nao">Não</option>

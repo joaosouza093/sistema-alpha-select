@@ -4,6 +4,7 @@ import { api, ApiError, type candidateApi } from '../../api/client';
 import type { PublicJob, PublicJobDetail } from '../../api/types';
 import { Alert, Button, Checkbox, Loading, TextField } from '../../components/ui';
 import { jobMeta } from './JobsPage';
+import { QuestionField, allAnswered } from './QuestionField';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Não foi possível enviar. Tente novamente.');
 
@@ -96,21 +97,21 @@ function QuickApplyForm({ slug, capi, onCancel, onDone }: {
   slug: string; capi: Capi; onCancel: () => void; onDone: (message: string) => Promise<void>;
 }) {
   const q = useQuery({ queryKey: ['public-job', slug], queryFn: () => api.get<PublicJobDetail>(`/api/public/jobs/${slug}`) });
-  const [answers, setAnswers] = useState<Record<string, 'sim' | 'nao'>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <Alert>Vaga não encontrada ou encerrada.</Alert>;
   const questions = q.data.questions;
-  const ready = accept && questions.every((x) => answers[x.id]);
+  const ready = accept && allAnswered(questions, answers);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
       const r = await capi.post<{ message: string }>('/api/public/my-data/apply', {
-        vaga: slug, acceptPrivacy: true, answers: questions.map((x) => ({ id: x.id, answer: answers[x.id] })),
+        vaga: slug, acceptPrivacy: true, answers: questions.map((x) => ({ id: x.id, answer: (answers[x.id] ?? '').trim() })),
       });
       await onDone(r.message);
     } catch (err) {
@@ -123,18 +124,7 @@ function QuickApplyForm({ slug, capi, onCancel, onDone }: {
     <form className="question stack" onSubmit={submit} noValidate aria-label={`Candidatura para ${q.data.title}`}>
       {error && <Alert>{error}</Alert>}
       {questions.map((x) => (
-        <fieldset key={x.id} className="question">
-          <legend>{x.text} <span aria-hidden>*</span></legend>
-          <div className="row">
-            {(['sim', 'nao'] as const).map((v) => (
-              <label key={v} className="checkbox">
-                <input type="radio" name={`qa-${slug}-${x.id}`} value={v} checked={answers[x.id] === v}
-                  onChange={() => setAnswers((a) => ({ ...a, [x.id]: v }))} required />
-                <span>{v === 'sim' ? 'Sim' : 'Não'}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <QuestionField key={x.id} q={x} name={`qa-${slug}-${x.id}`} value={answers[x.id]} onChange={(v) => setAnswers((a) => ({ ...a, [x.id]: v }))} />
       ))}
       <Checkbox checked={accept} onChange={(e) => setAccept(e.target.checked)}
         label="Li o aviso de privacidade e autorizo o tratamento dos meus dados para processos seletivos da Alpha Select." />

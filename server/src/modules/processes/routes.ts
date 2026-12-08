@@ -147,7 +147,8 @@ export function registerProcessRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   app.patch('/api/processes/:id', async (req) => {
-    if (!isAdmin(requireUser(req))) throw forbidden();
+    const me = requireUser(req);
+    if (!isAlpha(me)) throw forbidden();
     const { id } = parse(z.object({ id: zUuid }), req.params);
     const body = parse(
       z
@@ -160,8 +161,13 @@ export function registerProcessRoutes(app: FastifyInstance, deps: Deps) {
         .strict(),
       req.body,
     );
-    return asUser(deps, req, async (db) => {
+    return asUser(deps, req, async (db, user) => {
       const p = await loadProcess(db, id);
+      // Equipe Alpha que participa do processo: só arquiva/reativa (pedido de 29/11/2026, item 01).
+      if (!isAdmin(user)) {
+        const perms = await processPermissions(db, user, id);
+        if (!perms.isMember || body.title !== undefined || body.description !== undefined) throw forbidden();
+      }
       const { rowCount } = await db.query(
         `update processes set title = coalesce($3, title),
                 description = case when $4::boolean then $5 else description end,
@@ -179,14 +185,18 @@ export function registerProcessRoutes(app: FastifyInstance, deps: Deps) {
   });
 
   /**
-   * Exclui o processo e as participações dele (administrador, com confirmação
-   * na tela). Os cadastros dos candidatos e as outras vagas ficam intactos.
+   * Exclui o processo e as participações dele (administrador ou equipe Alpha
+   * que participa do processo, com confirmação na tela). Os cadastros dos candidatos e as outras vagas ficam intactos.
    */
   app.delete('/api/processes/:id', async (req) => {
     const u = requireUser(req);
-    if (!isAdmin(u)) throw forbidden();
+    if (!isAlpha(u)) throw forbidden();
     const { id } = parse(z.object({ id: zUuid }), req.params);
-    const p = await asUser(deps, req, (db) => loadProcess(db, id));
+    const p = await asUser(deps, req, async (db, user) => {
+      const proc = await loadProcess(db, id);
+      if (!isAdmin(user) && !(await processPermissions(db, user, id)).isMember) throw forbidden();
+      return proc;
+    });
     const removed = await withTx(deps.pools.owner, async (db) => {
       const apps = await db.query('delete from applications where process_id = $1', [id]);
       await db.query('delete from processes where id = $1', [id]);
@@ -286,6 +296,7 @@ export function registerProcessRoutes(app: FastifyInstance, deps: Deps) {
       const { rows } = await db.query(
         `select a.id, a.stage_id as "stageId", a.decision, a.version, a.stage_changed_at as "stageChangedAt",
                 a.owner_id as "ownerId", app.person_label(a.owner_id) as "ownerName", s.full_name as "candidateName",
+                s.age as "candidateAge", s.city as "candidateCity", s.state as "candidateState",
                 (select count(*)::int from application_documents ad where ad.application_id = a.id) as "documentCount",
                 (select count(*)::int from comments cm where cm.application_id = a.id) as "commentCount",
                 a.source, (select i.screening_failed from application_intake i where i.application_id = a.id) as "screeningFailed",

@@ -8,6 +8,11 @@ import { MoveDialog } from '../../components/MoveDialog';
 import { SendLeadsModal } from '../../components/SendLeadsModal';
 import { useAuth } from '../../auth/AuthContext';
 import { daysSince, fmtScore, reasonLabel, triageLabel } from '../../lib/format';
+
+/** "34 anos · Campinas/SP" para visualização rápida. */
+const ageRegion = (c: BoardCard) =>
+  [c.candidateAge != null ? `${c.candidateAge} anos` : null, [c.candidateCity, c.candidateState].filter(Boolean).join('/') || null]
+    .filter(Boolean).join(' · ');
 import type { Reason } from '../../api/types';
 
 const triageBadge = { em_triagem: 'badge-info', aprovado_interno: 'badge-success', reprovado_interno: 'badge-danger' } as const;
@@ -118,6 +123,7 @@ export function BoardView({ board }: { board: Board }) {
                       <Link to={`/participacoes/${c.id}`} className="kcard-title">
                         {c.candidateName}
                       </Link>
+                      {ageRegion(c) && <div className="muted small">{ageRegion(c)}</div>}
                       <div className="row" style={{ gap: 4 }}>
                         <DecisionBadge decision={c.decision} />
                         {c.source === 'portal' && <span className="badge badge-brand">Portal</span>}
@@ -237,6 +243,7 @@ function ClientList({ board }: { board: Board }) {
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
           <Link to={`/participacoes/${c.id}`} className="kcard-title">{c.candidateName}</Link>
+          {ageRegion(c) && <div className="muted small">{ageRegion(c)}</div>}
           <div className="row" style={{ gap: 4, marginTop: 4 }}>
             <DecisionBadge decision={c.decision} />
             <span className="badge">{stageName(c.stageId)}</span>

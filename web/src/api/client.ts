@@ -43,10 +43,16 @@ async function request<T>(method: string, url: string, body?: unknown, extra?: R
   if (!res.ok) {
     const err = data?.error ?? {};
     if (res.status === 401 && !extra && !url.startsWith('/api/auth/login') && onUnauthorized) onUnauthorized();
+    // Sem resposta do sistema (ex.: arquivo barrado antes de chegar ao servidor): mensagem que diga o que fazer.
+    const fallback = res.status === 413
+      ? 'Arquivo grande demais para envio. Reduza ou comprima o arquivo (máximo de 4 MB) e tente de novo.'
+      : res.status >= 500 && body instanceof FormData
+        ? 'O envio não foi concluído. Confira se o arquivo tem até 4 MB e tente de novo.'
+        : 'Não foi possível concluir a operação.';
     throw new ApiError(
       res.status,
       err.code ?? 'error',
-      err.message ?? 'Não foi possível concluir a operação.',
+      err.message ?? fallback,
       err.fields ?? {},
       err.details,
     );
