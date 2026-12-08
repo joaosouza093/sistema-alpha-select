@@ -111,6 +111,9 @@ export interface BoardCard {
   ownerId: string | null;
   ownerName: string | null;
   candidateName: string;
+  candidateAge?: number | null;
+  candidateCity?: string | null;
+  candidateState?: string | null;
   documentCount: number;
   commentCount: number;
   source?: 'interno' | 'portal';
@@ -237,6 +240,9 @@ export interface Application {
   candidateEmail: string | null;
   candidatePhone: string | null;
   candidateSalary: number | null;
+  candidateAge?: number | null;
+  candidateCity?: string | null;
+  candidateState?: string | null;
   process: Omit<Process, 'permissions'>;
   permissions: Permissions;
 }
@@ -347,10 +353,8 @@ export interface ChargeRow {
   gatewayPending: boolean;
   paidVia: 'manual' | 'asaas' | null;
   files: BillingFile[];
-  /** Candidato aprovado e garantia (pedido de 29/11/2026). */
-  applicationId?: string | null;
-  candidateName?: string | null;
-  processTitle?: string | null;
+  /** Candidatos aprovados e garantia (pedidos de 29/11 e dez/2026). */
+  candidates?: { applicationId: string; candidateName: string; processTitle: string }[];
   guaranteeDays?: 30 | 45 | null;
   guaranteeStart?: string | null;
   guaranteeEnd?: string | null;
@@ -395,6 +399,7 @@ export type EmploymentType = 'clt' | 'pj' | 'estagio' | 'temporario' | 'outro';
 export interface ScreeningQuestion {
   id?: string;
   text: string;
+  type?: 'sim_nao' | 'texto';
   eliminatory: boolean;
   expected: 'sim' | 'nao';
 }
@@ -432,11 +437,11 @@ export interface PublicJobDetail extends PublicJob {
   description: string | null;
   requirements: string | null;
   benefits: string | null;
-  questions: { id: string; text: string }[];
+  questions: { id: string; text: string; type?: 'sim_nao' | 'texto' }[];
 }
 
 export interface Intake {
-  answers: { id: string; text: string; eliminatory: boolean; expected: 'sim' | 'nao'; answer: 'sim' | 'nao' }[];
+  answers: { id: string; text: string; type?: 'sim_nao' | 'texto'; eliminatory: boolean; expected: 'sim' | 'nao'; answer: string }[];
   screeningFailed: boolean;
   createdAt: string;
 }
@@ -568,10 +573,8 @@ export interface ClientCharge {
   paidAt: string | null;
   situacao: ChargeSituacao;
   files: BillingFile[];
-  /** Candidato aprovado e garantia (pedido de 29/11/2026). */
-  applicationId?: string | null;
-  candidateName?: string | null;
-  processTitle?: string | null;
+  /** Candidatos aprovados e garantia (pedidos de 29/11 e dez/2026). */
+  candidates?: { applicationId: string; candidateName: string; processTitle: string }[];
   guaranteeDays?: 30 | 45 | null;
   guaranteeStart?: string | null;
   guaranteeEnd?: string | null;

@@ -66,7 +66,7 @@ export function ProcessListPage() {
             <div className="table-wrap">
               <table className="table responsive">
                 <thead>
-                  <tr><th>Processo</th><th>Empresa</th><th>Situação</th><th>Candidatos</th><th>Em avaliação</th><th>Atualizado</th>{isAdmin && <th>Ações</th>}</tr>
+                  <tr><th>Processo</th><th>Empresa</th><th>Situação</th><th>Candidatos</th><th>Em avaliação</th><th>Atualizado</th>{isAlpha && <th>Ações</th>}</tr>
                 </thead>
                 <tbody>
                   {list.data!.items.map((p) => (
@@ -77,7 +77,7 @@ export function ProcessListPage() {
                       <td data-label="Candidatos">{p.candidateCount}</td>
                       <td data-label="Em avaliação">{p.openCount}</td>
                       <td data-label="Atualizado">{fmtDate(p.updatedAt)}</td>
-                      {isAdmin && <td data-label="Ações"><ProcessActions p={p} /></td>}
+                      {isAlpha && <td data-label="Ações"><ProcessActions p={p} /></td>}
                     </tr>
                   ))}
                 </tbody>
@@ -92,7 +92,7 @@ export function ProcessListPage() {
   );
 }
 
-/** Arquivar/reativar e excluir (administrador), com confirmação. */
+/** Arquivar/reativar e excluir (equipe Alpha Select), com confirmação. */
 function ProcessActions({ p }: { p: ProcessRow }) {
   const qc = useQueryClient();
   const toast = useToast();

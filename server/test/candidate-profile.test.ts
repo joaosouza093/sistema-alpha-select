@@ -49,6 +49,14 @@ describe('perfil completo do candidato', () => {
     });
   });
 
+  it('LinkedIn com maiúsculas no endereço é aceito e guardado em minúsculas (antes dava erro no banco)', async () => {
+    const id = await createCandidate(admin, { fullName: 'Pessoa LinkedIn', linkedinUrl: 'HTTPS://WWW.LinkedIn.com/in/Pessoa-X' });
+    expect(json(await admin.get(`/api/candidates/${id}`)).linkedinUrl).toBe('https://www.linkedin.com/in/Pessoa-X');
+    const r = await talent({ fullName: 'Pessoa Portal', email: `${uniq('li')}@example.test`, phone: '(11) 97777-6666', acceptPrivacy: true,
+      ...PORTAL_PROFILE, linkedinUrl: 'www.LINKEDIN.com/in/portal' });
+    expect(r.statusCode).toBe(201);
+  });
+
   it('equipe edita perfil e etiquetas; filtros combinados na lista', async () => {
     const tag = uniq('react').toLowerCase();
     const id = await createCandidate(admin, { fullName: 'Filtro Teste', state: 'RJ', city: 'Niterói', desiredRole: 'Desenvolvedora Front-end', educationLevel: 'superior', tags: [' React ', tag, tag] });

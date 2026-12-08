@@ -10,14 +10,17 @@ import {
 import { BillingFileLink, BillingFilePicker, BillingFilesEditor, uploadBillingFile } from '../../components/BillingFiles';
 import { GuaranteeFields, guaranteePayload, type GuaranteeValue } from '../../components/GuaranteeFields';
 
-/** Linha "Candidato · processo · garantia" de uma cobrança ligada a um aprovado. */
-export function ChargeCandidateLine({ c }: { c: Pick<ChargeRow, 'candidateName' | 'processTitle' | 'guaranteeDays' | 'guaranteeStart' | 'guaranteeEnd'> }) {
-  if (!c.candidateName && !c.guaranteeDays) return null;
+/** Linha "Candidatos · processo · garantia" de uma cobrança ligada a aprovados. */
+export function ChargeCandidateLine({ c }: { c: Pick<ChargeRow, 'candidates' | 'guaranteeDays' | 'guaranteeStart' | 'guaranteeEnd'> }) {
+  const list = c.candidates ?? [];
+  if (!list.length && !c.guaranteeDays) return null;
   return (
     <div className="small muted">
-      {c.candidateName && <>Candidato: <strong>{c.candidateName}</strong>{c.processTitle && <> · {c.processTitle}</>}</>}
+      {list.length > 0 && <>{list.length > 1 ? 'Candidatos' : 'Candidato'}: {list.map((x, i) => (
+        <span key={x.applicationId}>{i > 0 && '; '}<strong>{x.candidateName}</strong> ({x.processTitle})</span>
+      ))}</>}
       {c.guaranteeDays && c.guaranteeStart && c.guaranteeEnd && (
-        <>{c.candidateName && ' · '}Garantia de {c.guaranteeDays} dias: {fmtDay(c.guaranteeStart)} a {fmtDay(c.guaranteeEnd)}</>
+        <>{list.length > 0 && ' · '}Garantia de {c.guaranteeDays} dias: {fmtDay(c.guaranteeStart)} a {fmtDay(c.guaranteeEnd)}</>
       )}
     </div>
   );
@@ -179,7 +182,7 @@ function NewChargeModal({ companies, onClose }: { companies: Company[]; onClose:
   const [paymentLink, setPaymentLink] = useState('');
   const [boleto, setBoleto] = useState<File | null>(null);
   const [nf, setNf] = useState<File | null>(null);
-  const [guarantee, setGuarantee] = useState<GuaranteeValue>({ applicationId: '', guaranteeDays: '', guaranteeStart: '' });
+  const [guarantee, setGuarantee] = useState<GuaranteeValue>({ applicationIds: [], guaranteeDays: '', guaranteeStart: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const cents = parseMoneyToCents(amount);
@@ -369,8 +372,8 @@ function ChargeModal({ id, onClose, emailEnabled, today }: { id: string; onClose
             <div><div className="muted small">Empresa</div><strong>{c.companyName}</strong></div>
             <div><div className="muted small">Situação</div><SituacaoBadge s={c.situacao} /></div>
             <div><div className="muted small">Descrição</div>{c.description}{c.recurrence === 'mensal' && <> <span className="badge badge-brand">Mensal · parcela {c.seriesIndex + 1}</span></>}</div>
-            {(c.candidateName || c.guaranteeDays) && (
-              <div style={{ gridColumn: '1 / -1' }}><div className="muted small">Candidato e garantia</div><ChargeCandidateLine c={c} /></div>
+            {((c.candidates ?? []).length > 0 || c.guaranteeDays) && (
+              <div style={{ gridColumn: '1 / -1' }}><div className="muted small">Candidatos e garantia</div><ChargeCandidateLine c={c} /></div>
             )}
             <div><div className="muted small">Valor</div><strong>{fmtCents(c.amountCents)}</strong></div>
             <div><div className="muted small">Vencimento</div>{fmtDay(c.dueDate)}</div>
@@ -445,7 +448,7 @@ function EditChargeModal({ charge, onClose }: { charge: ChargeDetail; onClose: (
   const [billingEmail, setBillingEmail] = useState(charge.billingEmail);
   const [paymentLink, setPaymentLink] = useState(charge.paymentLink ?? '');
   const [guarantee, setGuarantee] = useState<GuaranteeValue>({
-    applicationId: charge.applicationId ?? '',
+    applicationIds: (charge.candidates ?? []).map((x) => x.applicationId),
     guaranteeDays: charge.guaranteeDays ? (String(charge.guaranteeDays) as '30' | '45') : '',
     guaranteeStart: charge.guaranteeStart ?? '',
   });

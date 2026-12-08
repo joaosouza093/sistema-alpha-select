@@ -83,7 +83,7 @@ describe('vagas e portal público', () => {
     expect(JSON.stringify(list)).not.toContain(draft);
     const detail = json(await new Agent(ctx).get(`/api/public/jobs/${slug}`));
     expect(detail.questions).toHaveLength(1);
-    expect(detail.questions[0]).toEqual({ id: expect.any(String), text: 'Tem disponibilidade para viagens?' });
+    expect(detail.questions[0]).toEqual({ id: expect.any(String), text: 'Tem disponibilidade para viagens?', type: 'sim_nao' });
     expect(JSON.stringify(detail)).not.toContain('expected');
     expect((await new Agent(ctx).get('/api/public/jobs/nao-existe-123')).statusCode).toBe(404);
   });

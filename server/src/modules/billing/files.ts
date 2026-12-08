@@ -177,9 +177,13 @@ export function registerBillingFileRoutes(app: FastifyInstance, deps: Deps) {
   });
 }
 
-/** Candidato aprovado e garantia da cobrança (o nome vem pela visão do que o usuário pode ver). */
-export const chargeCandidateCols = (c: string) => `${c}.application_id as "applicationId", ${c}.guarantee_days as "guaranteeDays",
+/** Candidatos aprovados e garantia da cobrança (nomes pela visão do que o usuário pode ver). */
+export const chargeCandidateCols = (c: string) => `${c}.guarantee_days as "guaranteeDays",
   to_char(${c}.guarantee_start, 'YYYY-MM-DD') as "guaranteeStart",
   to_char(${c}.guarantee_start + ${c}.guarantee_days, 'YYYY-MM-DD') as "guaranteeEnd",
-  (select s.full_name from shared_application_candidates s where s.application_id = ${c}.application_id) as "candidateName",
-  (select p.title from applications a join processes p on p.id = a.process_id where a.id = ${c}.application_id) as "processTitle"`;
+  coalesce((select json_agg(json_build_object('applicationId', cc.application_id, 'candidateName', s.full_name, 'processTitle', p.title)
+                            order by s.full_name)
+              from charge_candidates cc
+              join shared_application_candidates s on s.application_id = cc.application_id
+              join processes p on p.id = s.process_id
+             where cc.charge_id = ${c}.id), '[]'::json) as candidates`;

@@ -31,8 +31,8 @@ const chargeCols = `c.id, c.company_id as "companyId", co.name as "companyName",
   ${chargeFilesJson('c')} as files, ${chargeCandidateCols('c')}`;
 
 const zGuarantee = {
-  /** Participação aprovada desta empresa (candidato e processo da cobrança). */
-  applicationId: zUuid.nullish(),
+  /** Participações aprovadas desta empresa (candidatos e processos da cobrança). */
+  applicationIds: z.array(zUuid).max(30).optional(),
   guaranteeDays: z.union([z.literal(30), z.literal(45)]).nullish(),
   guaranteeStart: zDate.nullish(),
 };
@@ -40,14 +40,25 @@ const guaranteeRefine = (b: { guaranteeDays?: number | null; guaranteeStart?: st
   (b.guaranteeDays == null) === (b.guaranteeStart == null);
 const guaranteeMsg = { message: 'Informe os dias de garantia e a data de início.', path: ['guaranteeStart'] };
 
-/** Confere se a participação é de candidato aprovado na empresa da cobrança. */
-async function checkApprovedApplication(db: { query: (sql: string, p?: unknown[]) => Promise<{ rowCount: number | null }> }, applicationId: string, companyId: string) {
+/** Confere se as participações são de candidatos aprovados na empresa da cobrança. */
+async function checkApprovedApplications(db: { query: (sql: string, p?: unknown[]) => Promise<{ rowCount: number | null }> }, ids: string[], companyId: string) {
   const r = await db.query(
     `select 1 from applications a join processes p on p.id = a.process_id
-      where a.id = $1 and p.company_id = $2 and a.decision = 'aprovado'`,
-    [applicationId, companyId],
+      where a.id = any($1::uuid[]) and p.company_id = $2 and a.decision = 'aprovado'`,
+    [ids, companyId],
   );
-  if (!r.rowCount) throw new AppError(422, 'invalid', 'Escolha um candidato aprovado em processo desta empresa.');
+  if (r.rowCount !== new Set(ids).size) throw new AppError(422, 'invalid', 'Escolha candidatos aprovados em processos desta empresa.');
+}
+
+/** Troca os candidatos ligados à cobrança. */
+async function setChargeCandidates(db: { query: (sql: string, p?: unknown[]) => Promise<unknown> }, chargeId: string, ids: string[]) {
+  await db.query('delete from charge_candidates where charge_id = $1', [chargeId]);
+  if (ids.length) {
+    await db.query(
+      'insert into charge_candidates (charge_id, application_id) select $1, unnest($2::uuid[]) on conflict do nothing',
+      [chargeId, [...new Set(ids)]],
+    );
+  }
 }
 
 export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
@@ -214,9 +225,10 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
         throw new AppError(422, 'invalid', 'Há empresas inativas ou inexistentes na seleção.');
       }
       const single = companies.rowCount === 1;
-      if (body.applicationId || body.guaranteeDays) {
-        if (!single || body.allActive) throw new AppError(422, 'invalid', 'Candidato e garantia valem para cobrança de uma empresa só.');
-        if (body.applicationId) await checkApprovedApplication(db, body.applicationId, companies.rows[0]!.id);
+      const appIds = body.applicationIds ?? [];
+      if (appIds.length || body.guaranteeDays) {
+        if (!single || body.allActive) throw new AppError(422, 'invalid', 'Candidatos e garantia valem para cobrança de uma empresa só.');
+        if (appIds.length) await checkApprovedApplications(db, appIds, companies.rows[0]!.id);
       }
       const missing = companies.rows.filter((c) => !(single && body.billingEmail) && !c.email).map((c) => c.name);
       if (missing.length) {
@@ -229,12 +241,13 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
         const { rows } = await db.query<{ id: string }>(
           `insert into charges (company_id, description, amount_cents, due_date, billing_email, payment_link,
                                 recurrence, series_start, batch_id, created_by, gateway_dirty,
-                                application_id, guarantee_days, guarantee_start)
-           values ($1, $2, $3, $4::date, $5, $6, $7, $4::date, $8, $9, $10, $11, $12, $13::date) returning id`,
+                                guarantee_days, guarantee_start)
+           values ($1, $2, $3, $4::date, $5, $6, $7, $4::date, $8, $9, $10, $11, $12::date) returning id`,
           [c.id, body.description, body.amountCents, body.dueDate, single && body.billingEmail ? body.billingEmail : c.email,
             body.paymentLink, body.recurrence, batchId, admin.id, useGateway,
-            body.applicationId ?? null, body.guaranteeDays ?? null, body.guaranteeStart ?? null],
+            body.guaranteeDays ?? null, body.guaranteeStart ?? null],
         );
+        if (appIds.length) await setChargeCandidates(db, rows[0]!.id, appIds);
         created.push(rows[0]!.id);
         await audit(db, req, 'charge.created', 'charge', rows[0]!.id, c.id, {
           amountCents: body.amountCents, dueDate: body.dueDate, recurrence: body.recurrence, batch: !!batchId,
@@ -286,17 +299,11 @@ export function registerBillingRoutes(app: FastifyInstance, deps: Deps) {
       if (c.version !== body.expectedVersion) throw staleVersion();
       if (c.status !== 'pendente') throw conflict('Só é possível alterar cobranças pendentes.');
       if (body.billingEmail === null) throw new AppError(422, 'invalid', 'Informe o e-mail de cobrança.');
-      if (body.applicationId) await checkApprovedApplication(db, body.applicationId, c.company_id);
-      if (body.applicationId !== undefined || body.guaranteeDays !== undefined) {
-        await db.query(
-          `update charges set
-             application_id = case when $2::boolean then $3::uuid else application_id end,
-             guarantee_days = case when $4::boolean then $5::smallint else guarantee_days end,
-             guarantee_start = case when $4::boolean then $6::date else guarantee_start end
-           where id = $1`,
-          [id, body.applicationId !== undefined, body.applicationId ?? null, body.guaranteeDays !== undefined,
-            body.guaranteeDays ?? null, body.guaranteeStart ?? null],
-        );
+      if (body.applicationIds?.length) await checkApprovedApplications(db, body.applicationIds, c.company_id);
+      if (body.applicationIds !== undefined) await setChargeCandidates(db, id, body.applicationIds);
+      if (body.guaranteeDays !== undefined) {
+        await db.query('update charges set guarantee_days = $2, guarantee_start = $3::date where id = $1',
+          [id, body.guaranteeDays ?? null, body.guaranteeStart ?? null]);
       }
       await db.query(
         `update charges set

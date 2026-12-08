@@ -2,10 +2,10 @@ import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { fmtDay } from '../lib/format';
-import { SelectField, TextField } from './ui';
+import { Checkbox, SelectField, TextField } from './ui';
 
 export interface GuaranteeValue {
-  applicationId: string;
+  applicationIds: string[];
   guaranteeDays: '' | '30' | '45';
   guaranteeStart: string;
 }
@@ -22,14 +22,14 @@ export function guaranteeEnd(start: string, days: number) {
 /** Corpo para a API: candidato e garantia (ou nada). */
 export function guaranteePayload(v: GuaranteeValue) {
   return {
-    applicationId: v.applicationId || null,
+    applicationIds: v.applicationIds,
     guaranteeDays: v.guaranteeDays ? Number(v.guaranteeDays) : null,
     guaranteeStart: v.guaranteeDays && v.guaranteeStart ? v.guaranteeStart : null,
   };
 }
 
 /**
- * Cobrança do candidato aprovado: escolhe o candidato (processo) da empresa e
+ * Cobrança de candidatos aprovados: escolhe um ou mais candidatos (processos) da empresa e
  * a garantia de 30 ou 45 dias, mostrando início e término.
  */
 export function GuaranteeFields({ companyId, value, onChange }: { companyId: string; value: GuaranteeValue; onChange: (v: GuaranteeValue) => void }) {
@@ -39,21 +39,32 @@ export function GuaranteeFields({ companyId, value, onChange }: { companyId: str
     enabled: !!companyId,
   });
   const opts = q.data?.items ?? [];
-  const picked = opts.find((o) => o.applicationId === value.applicationId);
-  // Sugere a data da aprovação como início da garantia (pode ser ajustada).
+  const picked = opts.filter((o) => value.applicationIds.includes(o.applicationId));
+  // Sugere a data de aprovação mais recente dos escolhidos como início da garantia (pode ser ajustada).
+  const suggested = picked.map((o) => o.approvedOn).sort().at(-1);
   useEffect(() => {
-    if (picked && value.guaranteeDays && !value.guaranteeStart) onChange({ ...value, guaranteeStart: picked.approvedOn });
-  }, [picked, value, onChange]);
+    if (suggested && value.guaranteeDays && !value.guaranteeStart) onChange({ ...value, guaranteeStart: suggested });
+  }, [suggested, value, onChange]);
+  const toggle = (id: string, on: boolean) =>
+    onChange({ ...value, applicationIds: on ? [...value.applicationIds, id] : value.applicationIds.filter((x) => x !== id) });
   const end = value.guaranteeDays && value.guaranteeStart ? guaranteeEnd(value.guaranteeStart, Number(value.guaranteeDays)) : null;
   return (
     <fieldset className="stack" style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12, margin: 0 }}>
-      <legend className="small" style={{ fontWeight: 600, padding: '0 4px' }}>Candidato aprovado e garantia (opcional)</legend>
-      <SelectField label="Candidato aprovado" value={value.applicationId} disabled={q.isLoading}
-        onChange={(e) => onChange({ ...value, applicationId: e.target.value })}
-        hint={opts.length === 0 && !q.isLoading ? 'Nenhum candidato aprovado nesta empresa ainda.' : 'A cobrança fica ligada ao candidato e ao processo.'}>
-        <option value="">Nenhum</option>
-        {opts.map((o) => <option key={o.applicationId} value={o.applicationId}>{o.candidateName} — {o.processTitle} (aprovado em {fmtDay(o.approvedOn)})</option>)}
-      </SelectField>
+      <legend className="small" style={{ fontWeight: 600, padding: '0 4px' }}>Candidatos aprovados e garantia (opcional)</legend>
+      <div className="stack" style={{ gap: 4 }}>
+        <span className="small" style={{ fontWeight: 600 }}>Candidatos aprovados</span>
+        {q.isLoading ? <span className="muted small">Carregando…</span> : opts.length === 0 ? (
+          <span className="muted small">Nenhum candidato aprovado nesta empresa ainda.</span>
+        ) : (
+          <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
+            {opts.map((o) => (
+              <Checkbox key={o.applicationId} label={`${o.candidateName} — ${o.processTitle}`} hint={`Aprovado em ${fmtDay(o.approvedOn)}`}
+                checked={value.applicationIds.includes(o.applicationId)} onChange={(e) => toggle(o.applicationId, e.target.checked)} />
+            ))}
+          </div>
+        )}
+        <span className="muted small">Marque um ou mais. A cobrança fica ligada aos candidatos e aos processos.</span>
+      </div>
       <div className="grid grid-2">
         <SelectField label="Garantia" value={value.guaranteeDays} onChange={(e) => onChange({ ...value, guaranteeDays: e.target.value as GuaranteeValue['guaranteeDays'] })}>
           <option value="">Sem garantia</option>

@@ -94,7 +94,8 @@ export function registerApplicationRoutes(app: FastifyInstance, deps: Deps) {
                 a.decision_reason as "decisionReason", a.sent_at as "sentAt", a.archived_at as "archivedAt",
                 a.share_email as "shareEmail", a.share_phone as "sharePhone", a.share_salary as "shareSalary",
                 s.candidate_id as "candidateId", s.full_name as "candidateName", s.email as "candidateEmail",
-                s.phone as "candidatePhone", s.salary_expectation as "candidateSalary"
+                s.phone as "candidatePhone", s.salary_expectation as "candidateSalary", s.age as "candidateAge",
+                s.city as "candidateCity", s.state as "candidateState"
            from applications a
            join stages st on st.id = a.stage_id
            join shared_application_candidates s on s.application_id = a.id

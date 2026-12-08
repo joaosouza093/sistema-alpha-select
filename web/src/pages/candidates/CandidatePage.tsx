@@ -251,6 +251,10 @@ function DocumentsTab({ c, initialApp }: { c: Candidate; initialApp: string | nu
   const doUpload = async () => {
     const f = fileRef.current?.files?.[0];
     if (!f) return;
+    if (f.size > maxUploadMb * 1024 * 1024) {
+      setUploadError(`O arquivo tem ${fmtSize(f.size)} e o limite é ${maxUploadMb} MB. Reduza ou comprima o arquivo (por exemplo, salvando o PDF em qualidade menor) e envie de novo.`);
+      return;
+    }
     setUploading(true);
     setUploadError(null);
     const fd = new FormData();

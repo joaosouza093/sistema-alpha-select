@@ -91,6 +91,8 @@ function CandidateTab({ a, stages }: { a: Application; stages: Stage[] }) {
             <dt>E-mail</dt><dd>{a.candidateEmail ?? <span className="muted">não compartilhado</span>}</dd>
             <dt>Telefone</dt><dd>{a.candidatePhone ? fmtPhone(a.candidatePhone) : <span className="muted">não compartilhado</span>}</dd>
             <dt>Pretensão salarial</dt><dd>{a.candidateSalary !== null ? fmtMoney(a.candidateSalary) : <span className="muted">não compartilhada</span>}</dd>
+            <dt>Idade</dt><dd>{a.candidateAge != null ? `${a.candidateAge} anos` : <span className="muted">não informada</span>}</dd>
+            <dt>Região</dt><dd>{a.candidateCity || a.candidateState ? [a.candidateCity, a.candidateState].filter(Boolean).join('/') : <span className="muted">não informada</span>}</dd>
           </dl>
           {a.sharedSummary && (
             <>
@@ -241,7 +243,7 @@ function IntakeCard({ a }: { a: Application }) {
               <div key={x.id} style={{ display: 'contents' }}>
                 <dt>{x.text}</dt>
                 <dd>
-                  {x.answer === 'sim' ? 'Sim' : 'Não'}
+                  {x.type === 'texto' ? <span className="pre-wrap">{x.answer}</span> : x.answer === 'sim' ? 'Sim' : 'Não'}
                   {x.eliminatory && x.answer !== x.expected && <> <span className="badge badge-warning">esperado: {x.expected === 'sim' ? 'Sim' : 'Não'}</span></>}
                 </dd>
               </div>

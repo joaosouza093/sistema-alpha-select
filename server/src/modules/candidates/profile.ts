@@ -48,7 +48,9 @@ const zLinkedin = z
   .transform((v) => {
     const s = v ? v.trim() : '';
     if (!s) return null;
-    return /^https?:\/\//i.test(s) ? s.replace(/^http:/i, 'https:') : `https://${s.replace(/^\/+/, '')}`;
+    const url = /^https?:\/\//i.test(s) ? s.replace(/^http:/i, 'https:') : `https://${s.replace(/^\/+/, '')}`;
+    // Endereço e domínio em minúsculas (ex.: "https://www.LinkedIn.com/in/Ana" → "https://www.linkedin.com/in/Ana").
+    return url.replace(/^https:\/\/[^/]+/i, (m) => m.toLowerCase());
   })
   .pipe(
     z

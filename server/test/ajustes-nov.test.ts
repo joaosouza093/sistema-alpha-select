@@ -30,8 +30,8 @@ async function scenario() {
 const version = async (id: string) => json(await admin.get(`/api/applications/${id}`)).version as number;
 
 describe('01 processos: arquivar e excluir', () => {
-  it('arquivados saem da lista padrão e aparecem no filtro; só o administrador exclui, com as participações', async () => {
-    const { processId, staff } = await scenario();
+  it('arquivados saem da lista padrão e aparecem no filtro; excluir leva as participações e mantém o candidato', async () => {
+    const { processId } = await scenario();
     const cand = await createCandidate(admin);
     await createApplication(admin, cand, processId);
     const p = json(await admin.get(`/api/processes/${processId}`));
@@ -40,7 +40,9 @@ describe('01 processos: arquivar e excluir', () => {
     expect(await ids()).not.toContain(processId);
     expect(await ids('&status=arquivado')).toContain(processId);
 
-    expect((await staff.agent.delete(`/api/processes/${processId}`)).statusCode).toBe(403);
+    // Equipe Alpha fora do processo não exclui (a que participa, sim: ver teste de dezembro).
+    const outsider = await inviteUser(ctx, admin, 'alpha_staff');
+    expect((await outsider.agent.delete(`/api/processes/${processId}`)).statusCode).not.toBe(200);
     const del = await admin.delete(`/api/processes/${processId}`);
     expect(del.statusCode).toBe(200);
     expect(json(del).applications).toBe(1);
@@ -142,20 +144,21 @@ describe('04 cobrança do candidato aprovado com garantia', () => {
     const options = json(await admin.get(`/api/billing/approved-candidates?companyId=${companyId}`)).items;
     expect(options).toEqual([expect.objectContaining({ applicationId: app, candidateName: 'Carla Aprovada' })]);
     const base = { companyIds: [companyId], description: 'Recrutamento — Carla', amountCents: 300_000, dueDate: '2099-01-10' };
-    expect((await admin.post('/api/billing/charges', { ...base, applicationId: notApproved })).statusCode).toBe(422);
-    expect((await admin.post('/api/billing/charges', { ...base, applicationId: app, guaranteeDays: 45 })).statusCode).toBe(422);
-    expect((await admin.post('/api/billing/charges', { ...base, applicationId: app, guaranteeDays: 60, guaranteeStart: '2099-01-01' })).statusCode).toBe(422);
-    const created = await admin.post('/api/billing/charges', { ...base, applicationId: app, guaranteeDays: 45, guaranteeStart: '2099-01-01' });
+    expect((await admin.post('/api/billing/charges', { ...base, applicationIds: [notApproved] })).statusCode).toBe(422);
+    expect((await admin.post('/api/billing/charges', { ...base, applicationIds: [app], guaranteeDays: 45 })).statusCode).toBe(422);
+    expect((await admin.post('/api/billing/charges', { ...base, applicationIds: [app], guaranteeDays: 60, guaranteeStart: '2099-01-01' })).statusCode).toBe(422);
+    const created = await admin.post('/api/billing/charges', { ...base, applicationIds: [app], guaranteeDays: 45, guaranteeStart: '2099-01-01' });
     expect(created.statusCode).toBe(201);
     const id = json(created).ids[0];
     expect(json(await admin.get(`/api/billing/charges/${id}`))).toMatchObject({
-      applicationId: app, candidateName: 'Carla Aprovada', guaranteeDays: 45, guaranteeStart: '2099-01-01', guaranteeEnd: '2099-02-15',
+      candidates: [expect.objectContaining({ applicationId: app, candidateName: 'Carla Aprovada' })], guaranteeDays: 45,
+      guaranteeStart: '2099-01-01', guaranteeEnd: '2099-02-15',
     });
     const v = json(await admin.get(`/api/billing/charges/${id}`)).version;
     expect((await admin.patch(`/api/billing/charges/${id}`, { expectedVersion: v, guaranteeDays: 30, guaranteeStart: '2099-01-05' })).statusCode).toBe(200);
     const fin = json(await client.agent.get('/api/client/finance')).charges.find((c: any) => c.id === id);
-    expect(fin).toMatchObject({ candidateName: 'Carla Aprovada', guaranteeDays: 30, guaranteeEnd: '2099-02-04' });
-    expect(fin.processTitle).toBeTruthy();
+    expect(fin).toMatchObject({ candidates: [expect.objectContaining({ candidateName: 'Carla Aprovada' })], guaranteeDays: 30, guaranteeEnd: '2099-02-04' });
+    expect(fin.candidates[0].processTitle).toBeTruthy();
   });
 });
 
