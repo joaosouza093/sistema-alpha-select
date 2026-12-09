@@ -93,6 +93,7 @@ function DataTab({ c }: { c: Candidate }) {
             <dt>Pretensão salarial</dt><dd>{fmtMoney(c.salaryExpectation)}</dd>
             <dt>Observações internas</dt><dd className="pre-wrap">{c.notes || '—'}</dd>
             {c.birthDate && <><dt>Nascimento</dt><dd>{fmtDay(c.birthDate)}</dd></>}
+            {c.cpf && <><dt>CPF</dt><dd>{fmtCpf(c.cpf)}</dd></>}
             {(c.city || c.state || c.addressStreet || c.postalCode) && (
               <><dt>Endereço</dt><dd>{fmtAddress(c)}</dd></>
             )}

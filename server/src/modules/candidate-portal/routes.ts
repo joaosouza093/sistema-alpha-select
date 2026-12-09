@@ -274,13 +274,15 @@ export function registerCandidatePortalRoutes(app: FastifyInstance, deps: Deps) 
         .strict(),
       req.body,
     );
+    // O CPF é preenchido pela equipe (cadastro interno); o formulário do candidato não o altera.
+    const keys = PROFILE_KEYS.filter((k) => k !== 'cpf');
     await withTx(owner, async (db) => {
       const { ids } = await resolve(req, db);
       await db.query(
         `update candidates set full_name = $2, phone = $3, salary_expectation = $4,
-                ${PROFILE_KEYS.map((k, i) => `${PROFILE_COLUMNS[k]} = $${i + 5}`).join(', ')}
+                ${keys.map((k, i) => `${PROFILE_COLUMNS[k]} = $${i + 5}`).join(', ')}
           where id = any($1::uuid[])`,
-        [ids, body.fullName, body.phone, body.salaryExpectation, ...PROFILE_KEYS.map((k) => body[k])],
+        [ids, body.fullName, body.phone, body.salaryExpectation, ...keys.map((k) => body[k])],
       );
       for (const id of ids) await insertAudit(db, null, 'candidate.self_updated', 'candidate', id, req.ip);
     });

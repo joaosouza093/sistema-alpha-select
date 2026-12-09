@@ -6,7 +6,7 @@ import { withTx } from '../../lib/db.js';
 import { AppError, forbidden, notFound } from '../../lib/errors.js';
 import { parse } from '../../lib/validate.js';
 import { normalizePhone, zText, zUuid } from '../../lib/normalize.js';
-import { UFS } from './profile.js';
+import { UFS, validCpf } from './profile.js';
 import { candidatePortalLink, createCandidateToken } from '../candidate-portal/routes.js';
 
 /** Texto exato do termo pedido pela Alpha Select (gravado junto com o aceite). */
@@ -21,17 +21,7 @@ export const ADMISSION_TTL_MINUTES = 7 * 24 * 60;
 export const SEX = ['feminino', 'masculino', 'outro', 'nao_informado'] as const;
 export const MARITAL = ['solteiro', 'casado', 'uniao_estavel', 'divorciado', 'separado', 'viuvo'] as const;
 
-/** CPF com dígitos verificadores válidos. */
-export function validCpf(d: string) {
-  if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
-  const dv = (len: number) => {
-    let s = 0;
-    for (let i = 0; i < len; i++) s += Number(d[i]) * (len + 1 - i);
-    const r = (s * 10) % 11;
-    return r === 10 ? 0 : r;
-  };
-  return dv(9) === Number(d[9]) && dv(10) === Number(d[10]);
-}
+export { validCpf } from './profile.js';
 
 const zDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.').refine((v) => !Number.isNaN(Date.parse(v)), 'Data inválida.')
   .refine((v) => v >= '1900-01-01' && v <= new Date().toISOString().slice(0, 10), 'Data inválida.');

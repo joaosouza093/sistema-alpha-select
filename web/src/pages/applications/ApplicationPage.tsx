@@ -2,26 +2,27 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
-import type { Application, Evaluation, Intake, Reason, TriageStatus, Comment, Decision, DocumentRow, HistoryItem, Stage, Visibility } from '../../api/types';
+import type { Application, Intake, Reason, Comment, Decision, DocumentRow, HistoryItem, Stage, Visibility } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import {
   Alert, Button, Checkbox, ConfirmDialog, DecisionBadge, Empty, ErrorState, Loading, PageHeader, SelectField,
   StatusBadge, Tabs, TextArea, usePageTitle, useToast,
 } from '../../components/ui';
-import { MoveDialog } from '../../components/MoveDialog';
 import { DocumentPreview } from '../../components/DocumentPreview';
-import { daysSince, decisionLabel, docKindLabel, fmtDateTime, fmtMoney, fmtPhone, fmtScore, fmtSize, reasonLabel, triageLabel } from '../../lib/format';
+import { decisionLabel, docKindLabel, fmtDateTime, fmtMoney, fmtPhone, fmtSize, reasonLabel } from '../../lib/format';
 import { SendLeadsModal } from '../../components/SendLeadsModal';
 import { FeedbackCard, InterviewsCard } from './ClientPanels';
 import { ParticipationActions } from '../../components/ParticipationActions';
 
-type Tab = 'candidato' | 'triagem' | 'etapa' | 'documentos' | 'comentarios' | 'historico';
+type Tab = 'candidato' | 'documentos' | 'comentarios' | 'historico';
+const TABS: Tab[] = ['candidato', 'documentos', 'comentarios', 'historico'];
 
 export function ApplicationPage() {
   usePageTitle('Participação');
   const { id } = useParams<{ id: string }>();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('aba') as Tab) || 'candidato';
+  // Sem as abas Triagem e Etapa (pedido de dez/2026): links antigos abrem a aba Candidato.
+  const tab: Tab = TABS.includes(params.get('aba') as Tab) ? (params.get('aba') as Tab) : 'candidato';
   const q = useQuery({ queryKey: ['application', id], queryFn: () => api.get<Application>(`/api/applications/${id}`) });
   const { isAlpha } = useAuth();
   const nav = useNavigate();
@@ -32,8 +33,6 @@ export function ApplicationPage() {
   const a = q.data!;
   const tabs: { id: Tab; label: string }[] = [
     { id: 'candidato', label: 'Candidato' },
-    ...(isAlpha ? [{ id: 'triagem' as Tab, label: 'Triagem' }] : []),
-    { id: 'etapa', label: 'Etapa e decisão' },
     { id: 'documentos', label: 'Documentos' },
     { id: 'comentarios', label: 'Comentários' },
     { id: 'historico', label: 'Histórico' },
@@ -47,9 +46,8 @@ export function ApplicationPage() {
         subtitle={
           <span className="row">
             <span>{a.process.companyName}</span>
-            <span className="badge badge-brand">Etapa: {a.stageName}</span>
             <DecisionBadge decision={a.decision} />
-            {isAlpha && !a.sentAt && <span className="badge">Ainda não enviado ao cliente</span>}
+            {isAlpha && (a.sentAt ? <span className="badge badge-info">Com o cliente</span> : <span className="badge">Ainda não enviado ao cliente</span>)}
             {a.archivedAt && <span className="badge badge-warning">Arquivada</span>}
             <StatusBadge status={a.process.status} />
           </span>
@@ -67,8 +65,6 @@ export function ApplicationPage() {
       <Tabs label="Seções da participação" tabs={tabs} value={tab} onChange={(t) => setParams({ aba: t }, { replace: true })} />
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'candidato' && <CandidateTab a={a} stages={stages.data!.items} />}
-        {tab === 'triagem' && isAlpha && <TriageTab a={a} />}
-        {tab === 'etapa' && <StageTab a={a} stages={stages.data!.items} />}
         {tab === 'documentos' && <DocumentsTab a={a} />}
         {tab === 'comentarios' && <CommentsTab a={a} />}
         {tab === 'historico' && <HistoryTab a={a} stages={stages.data!.items} />}
@@ -108,7 +104,6 @@ function CandidateTab({ a, stages }: { a: Application; stages: Stage[] }) {
           <dl className="dl">
             <dt>Processo</dt><dd><Link to={`/processos/${a.process.id}`}>{a.process.title}</Link></dd>
             <dt>Empresa</dt><dd>{a.process.companyName}</dd>
-            <dt>Etapa atual</dt><dd>{a.stageName} ({daysSince(a.stageChangedAt)})</dd>
             <dt>Responsável</dt><dd>{a.ownerName ?? '—'}</dd>
             <dt>Decisão</dt><dd><DecisionBadge decision={a.decision} /></dd>
             <dt>Incluído em</dt><dd>{fmtDateTime(a.createdAt)}{a.source === 'portal' && <> · <span className="badge badge-brand">pelo portal de vagas</span></>}</dd>
@@ -116,113 +111,10 @@ function CandidateTab({ a, stages }: { a: Application; stages: Stage[] }) {
         </div>
       </section>
       {!isAlpha && <FeedbackCard a={a} stages={stages} />}
+      {isAlpha && <SituationCard a={a} />}
       <InterviewsCard a={a} />
       {isAlpha && a.source === 'portal' && <IntakeCard a={a} />}
       {isAlpha && <SharingCard a={a} />}
-    </div>
-  );
-}
-
-/** Ficha de avaliação da triagem e envio ao cliente (somente equipe Alpha). */
-function TriageTab({ a }: { a: Application }) {
-  const q = useQuery({
-    queryKey: ['evaluation', a.id],
-    queryFn: () => api.get<{ criteria: string[]; evaluation: Evaluation | null }>(`/api/applications/${a.id}/evaluation`),
-  });
-  if (q.isLoading) return <Loading />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  return <TriageForm key={q.data!.evaluation?.version ?? 0} a={a} criteria={q.data!.criteria} ev={q.data!.evaluation} />;
-}
-
-function TriageForm({ a, criteria, ev }: { a: Application; criteria: string[]; ev: Evaluation | null }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const names = Array.from(new Set([...criteria, ...(ev?.ratings.map((r) => r.criterion) ?? [])]));
-  const [status, setStatus] = useState<TriageStatus>(ev?.triageStatus ?? 'em_triagem');
-  const [ratings, setRatings] = useState<Record<string, number>>(Object.fromEntries((ev?.ratings ?? []).map((r) => [r.criterion, r.score])));
-  const [reason, setReason] = useState<Reason | ''>(ev?.reason ?? '');
-  const [notes, setNotes] = useState(ev?.notes ?? '');
-  const [busy, setBusy] = useState(false);
-  const [sending, setSending] = useState(false);
-  const open = a.process.status === 'em_andamento';
-  const values = Object.values(ratings);
-  const avg = values.length ? values.reduce((x, y) => x + y, 0) / values.length : null;
-
-  const save = async () => {
-    setBusy(true);
-    try {
-      await api.put(`/api/applications/${a.id}/evaluation`, {
-        expectedVersion: ev?.version ?? null,
-        triageStatus: status,
-        ratings: Object.entries(ratings).map(([criterion, score]) => ({ criterion, score })),
-        reason: status === 'reprovado_interno' ? reason || null : null,
-        notes: notes || null,
-      });
-      toast.success('Avaliação salva.');
-    } catch (e) {
-      toast.error(e);
-    } finally {
-      setBusy(false);
-      await qc.invalidateQueries({ queryKey: ['evaluation', a.id] });
-      await qc.invalidateQueries({ queryKey: ['board', a.process.id] });
-    }
-  };
-
-  return (
-    <div className="grid grid-2">
-      <section className="card">
-        <div className="card-header"><h2>Ficha de avaliação</h2>{avg !== null && <span className="badge badge-brand">Nota {fmtScore(avg)}</span>}</div>
-        <div className="card-body stack">
-          {names.length === 0 ? (
-            <p className="muted small" style={{ margin: 0 }}>Sem critérios definidos. O administrador define os critérios na aba “Vaga e triagem” do processo.</p>
-          ) : names.map((n) => (
-            <div key={n} className="row" style={{ justifyContent: 'space-between' }}>
-              <span>{n}</span>
-              <span className="row" role="radiogroup" aria-label={`Nota para ${n}`} style={{ gap: 4 }}>
-                {[1, 2, 3, 4, 5].map((v) => (
-                  <Button key={v} size="sm" variant={ratings[n] === v ? 'primary' : 'default'} role="radio" aria-checked={ratings[n] === v}
-                    disabled={!open} onClick={() => setRatings((r) => ({ ...r, [n]: v }))}>{v}</Button>
-                ))}
-              </span>
-            </div>
-          ))}
-          <TextArea label="Observações internas" value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} maxLength={5000} disabled={!open}
-            hint="Não são enviadas ao cliente." />
-        </div>
-      </section>
-      <section className="card">
-        <div className="card-header"><h2>Resultado da triagem</h2></div>
-        <div className="card-body stack">
-          {a.sentAt ? (
-            <Alert kind="success">Enviado ao cliente em {fmtDateTime(a.sentAt)}.</Alert>
-          ) : (
-            <>
-              <SelectField label="Situação" value={status} onChange={(e) => setStatus(e.target.value as TriageStatus)} disabled={!open}>
-                {Object.entries(triageLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </SelectField>
-              {status === 'reprovado_interno' && (
-                <SelectField label="Motivo" value={reason} onChange={(e) => setReason(e.target.value as Reason)} required>
-                  <option value="">Escolha o motivo</option>
-                  {Object.entries(reasonLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </SelectField>
-              )}
-            </>
-          )}
-          {open && (
-            <div className="row">
-              <Button variant="primary" loading={busy} onClick={save} disabled={status === 'reprovado_interno' && !reason}>Salvar avaliação</Button>
-              {!a.sentAt && ev?.triageStatus === 'aprovado_interno' && a.permissions.canMoveStage && a.decision === 'pendente' && (
-                <Button onClick={() => setSending(true)}>Enviar ao cliente</Button>
-              )}
-            </div>
-          )}
-          {ev && <p className="muted small" style={{ margin: 0 }}>Última avaliação por {ev.evaluatedByName ?? '—'} em {fmtDateTime(ev.updatedAt)}.</p>}
-        </div>
-      </section>
-      {sending && (
-        <SendLeadsModal processId={a.process.id} candidates={[{ applicationId: a.id, name: a.candidateName, summary: a.sharedSummary }]}
-          onClose={() => setSending(false)} onDone={() => setSending(false)} />
-      )}
     </div>
   );
 }
@@ -302,17 +194,21 @@ function SharingCard({ a }: { a: Application }) {
 
 // ------------------------------------------------------------------ etapa e decisão
 
-function StageTab({ a, stages }: { a: Application; stages: Stage[] }) {
+/**
+ * Situação do candidato para a equipe Alpha: enviar ao cliente e registrar a
+ * decisão (sem etapas nem triagem, pedido de dez/2026). Aprovar leva direto
+ * à aprovação.
+ */
+function SituationCard({ a }: { a: Application }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [moving, setMoving] = useState(false);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [reason, setReason] = useState<Reason | ''>('');
+  const [sending, setSending] = useState(false);
   const needsReason = decision === 'reprovado' || decision === 'desistiu';
   const [busy, setBusy] = useState(false);
   const open = a.process.status === 'em_andamento';
   const perms = a.permissions;
-  const isApprovalStage = !!stages.find((s) => s.id === a.stageId)?.isApproval;
 
   const saveDecision = async () => {
     if (!decision) return;
@@ -330,58 +226,42 @@ function StageTab({ a, stages }: { a: Application; stages: Stage[] }) {
       await qc.invalidateQueries({ queryKey: ['application', a.id] });
     }
   };
-
-  const options: Decision[] = (['pendente', 'aprovado', 'reprovado', 'desistiu'] as Decision[]).filter(
-    (d) => d !== a.decision && (d !== 'aprovado' || isApprovalStage),
-  );
+  const options: Decision[] = (['pendente', 'aprovado', 'reprovado', 'desistiu'] as Decision[]).filter((d) => d !== a.decision);
 
   return (
-    <div className="grid grid-2">
-      <section className="card">
-        <div className="card-header"><h2>Etapa atual</h2></div>
-        <div className="card-body stack">
-          <ol className="row" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 6 }} aria-label="Etapas do fluxo">
-            {stages.map((s, i) => (
-              <li key={s.id} className={`badge ${s.id === a.stageId ? 'badge-brand' : ''}`} aria-current={s.id === a.stageId ? 'step' : undefined}>
-                {i + 1}. {s.name}
-              </li>
-            ))}
-          </ol>
-          <dl className="dl">
-            <dt>Responsável</dt><dd>{a.ownerName ?? '—'}</dd>
-            <dt>Na etapa desde</dt><dd>{fmtDateTime(a.stageChangedAt)}</dd>
-          </dl>
-          {!open ? <Alert kind="info">Processo encerrado: somente consulta.</Alert> : perms.canMoveStage ? (
-            a.decision === 'pendente' ? (
-              <div><Button variant="primary" onClick={() => setMoving(true)}>Mover etapa / trocar responsável</Button></div>
-            ) : <Alert kind="info">Há decisão registrada. Para mover de etapa, reabra a decisão como “Em avaliação”.</Alert>
-          ) : <p className="muted small">Você não tem permissão para mover etapas neste processo.</p>}
+    <section className="card">
+      <div className="card-header"><h2>Situação</h2></div>
+      <div className="card-body stack">
+        <div className="row">
+          <DecisionBadge decision={a.decision} />
+          {a.sentAt ? <span className="badge badge-info">Com o cliente desde {fmtDateTime(a.sentAt)}</span> : <span className="badge">Ainda não enviado ao cliente</span>}
+          {a.decisionReason && <span className="muted small">Motivo: {reasonLabel[a.decisionReason]}</span>}
         </div>
-      </section>
-      <section className="card">
-        <div className="card-header"><h2>Decisão sobre o candidato</h2></div>
-        <div className="card-body stack">
-          <div><DecisionBadge decision={a.decision} />{a.decisionReason && <span className="muted small"> · Motivo: {reasonLabel[a.decisionReason]}</span>}</div>
-          <p className="muted small">A etapa indica onde o candidato está no fluxo. A decisão é registrada separadamente; “Aprovado” só pode ser registrado na etapa Aprovação.</p>
-          {open && perms.canDecide ? (
-            <div className="row">
-              {options.map((d) => (
-                <Button key={d} variant={d === 'aprovado' ? 'primary' : d === 'reprovado' ? 'danger' : 'default'} onClick={() => setDecision(d)}>
-                  {d === 'pendente' ? 'Reabrir (em avaliação)' : `Registrar: ${decisionLabel[d]}`}
-                </Button>
-              ))}
-            </div>
-          ) : open ? <p className="muted small">Você não tem permissão para registrar decisões neste processo.</p> : null}
-        </div>
-      </section>
-      {moving && (
-        <MoveDialog applicationId={a.id} candidateName={a.candidateName} currentStageId={a.stageId} currentOwnerId={a.ownerId}
-          version={a.version} stages={stages} onClose={() => setMoving(false)} onDone={() => setMoving(false)} />
+        {!open ? <Alert kind="info">Processo encerrado: somente consulta.</Alert> : (
+          <>
+            {!a.sentAt && a.decision === 'pendente' && perms.canMoveStage && (
+              <div><Button variant="primary" onClick={() => setSending(true)}>Enviar ao cliente</Button></div>
+            )}
+            {perms.canDecide ? (
+              <div className="row">
+                {options.map((d) => (
+                  <Button key={d} variant={d === 'aprovado' ? 'primary' : d === 'reprovado' ? 'danger' : 'default'} onClick={() => setDecision(d)}>
+                    {d === 'pendente' ? 'Reabrir (em avaliação)' : d === 'aprovado' ? 'Aprovar' : d === 'reprovado' ? 'Reprovar' : 'Registrar desistência'}
+                  </Button>
+                ))}
+              </div>
+            ) : <p className="muted small">Você não tem permissão para registrar decisões neste processo.</p>}
+          </>
+        )}
+      </div>
+      {sending && (
+        <SendLeadsModal processId={a.process.id} candidates={[{ applicationId: a.id, name: a.candidateName, summary: a.sharedSummary }]}
+          onClose={() => setSending(false)} onDone={() => setSending(false)} />
       )}
       {decision && (
         <ConfirmDialog title="Registrar decisão"
           message={<div className="stack">
-            <span>Confirmar a decisão <strong>{decisionLabel[decision]}</strong> para {a.candidateName}? A alteração fica registrada no histórico com seu nome e horário.</span>
+            <span>Confirmar <strong>{decisionLabel[decision]}</strong> para {a.candidateName}? Fica registrado no histórico com seu nome e horário.</span>
             {needsReason && (
               <SelectField label="Motivo" value={reason} onChange={(e) => setReason(e.target.value as Reason)} required>
                 <option value="">Escolha o motivo</option>
@@ -389,11 +269,11 @@ function StageTab({ a, stages }: { a: Application; stages: Stage[] }) {
               </SelectField>
             )}
           </div>}
-          confirmLabel="Registrar decisão" danger={decision === 'reprovado'} loading={busy}
+          confirmLabel="Confirmar" danger={decision === 'reprovado'} loading={busy}
           onConfirm={() => { if (!needsReason || reason) void saveDecision(); else toast.error('Escolha o motivo.'); }}
           onCancel={() => { setDecision(null); setReason(''); }} />
       )}
-    </div>
+    </section>
   );
 }
 

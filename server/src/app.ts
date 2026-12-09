@@ -79,7 +79,8 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         fontSrc: ["'self'"],
-        connectSrc: ["'self'"],
+        // ViaCEP: cidade e UF a partir do CEP no cadastro interno.
+        connectSrc: ["'self'", 'https://viacep.com.br'],
         frameSrc: ["'self'", 'blob:'],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],

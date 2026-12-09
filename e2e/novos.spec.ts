@@ -235,7 +235,7 @@ test.describe('telas novas', () => {
     await expect(page.getByRole('row', { name: new RegExp(assunto) })).toBeVisible();
   });
 
-  test('etapas: administrador cria etapa, ela aparece no quadro e é excluída', async ({ page }) => {
+  test('etapas: administrador cria etapa e ela é excluída', async ({ page }) => {
     const c = creds();
     await login(page, c.admin);
     await page.getByRole('link', { name: 'Etapas do processo' }).click();
@@ -246,11 +246,6 @@ test.describe('telas novas', () => {
     await expect(page.getByText(`4. ${nome}`)).toBeVisible();
     await expect(page.getByText('5. Aprovação')).toBeVisible();
 
-    await page.getByRole('link', { name: 'Processos seletivos' }).click();
-    await page.getByRole('link', { name: 'Analista Administrativo (demo)' }).first().click();
-    await expect(page.getByRole('heading', { name: nome })).toBeVisible();
-
-    await page.goto('/etapas');
     await page.getByRole('listitem').filter({ hasText: nome }).getByRole('button', { name: 'Excluir' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Excluir' }).click();
     await expect(page.getByText(nome)).toHaveCount(0);

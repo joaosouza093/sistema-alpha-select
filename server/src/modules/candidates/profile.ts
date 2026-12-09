@@ -60,10 +60,30 @@ const zLinkedin = z
       .nullable(),
   );
 
+/** CPF com dígitos verificadores válidos. */
+export function validCpf(d: string) {
+  if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
+  const dv = (len: number) => {
+    let s = 0;
+    for (let i = 0; i < len; i++) s += Number(d[i]) * (len + 1 - i);
+    const r = (s * 10) % 11;
+    return r === 10 ? 0 : r;
+  };
+  return dv(9) === Number(d[9]) && dv(10) === Number(d[10]);
+}
+
+const zCpfOpt = z
+  .string()
+  .nullish()
+  .transform((v) => (v ? v.replace(/\D/g, '') || null : null))
+  .refine((v) => v === null || validCpf(v), 'CPF inválido.');
+
 /** Todos opcionais (cadastro interno, Meus dados, importação). */
 export const zProfile = z.object({
   birthDate: zBirth,
-  addressStreet: opt(160),
+  cpf: zCpfOpt,
+  /** No cadastro interno guarda o endereço completo numa linha só. */
+  addressStreet: opt(300),
   addressNumber: opt(20),
   addressComplement: opt(80),
   addressDistrict: opt(80),
@@ -90,6 +110,7 @@ export const requireFields = <T extends Record<string, unknown>>(schema: z.ZodTy
 /** Coluna do banco de cada campo. */
 export const PROFILE_COLUMNS: Record<keyof Profile, string> = {
   birthDate: 'birth_date',
+  cpf: 'cpf',
   addressStreet: 'address_street',
   addressNumber: 'address_number',
   addressComplement: 'address_complement',
