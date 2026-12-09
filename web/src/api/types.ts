@@ -199,6 +199,7 @@ export interface Candidate {
   consentAt?: string | null;
   whatsappOptInAt?: string | null;
   birthDate?: string | null;
+  cpf?: string | null;
   addressStreet?: string | null;
   addressNumber?: string | null;
   addressComplement?: string | null;

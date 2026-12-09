@@ -14,30 +14,24 @@ test.describe('fluxos principais no navegador', () => {
     await expect(page.getByRole('img', { name: 'Alpha Select RH' })).toBeVisible();
   });
 
-  test('administrador: painel com dados reais, processo, quadro e movimentação acessível', async ({ page }) => {
+  test('administrador: painel com dados reais e processo em lista, sem colunas de etapa nem abas de triagem', async ({ page }) => {
     const c = creds();
     await login(page, c.admin);
     await expect(page.getByText('Processos em andamento')).toBeVisible();
     await page.getByRole('link', { name: 'Processos seletivos' }).click();
     await page.getByLabel('Buscar por título').fill(`Analista Administrativo`);
     await page.getByRole('link', { name: 'Analista Administrativo (demo)' }).first().click();
-    await expect(page.getByRole('heading', { name: '1. RH Externo' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '4. Aprovação' })).toBeVisible();
+    // Pedido de dez/2026: lista simples, sem colunas de etapa nem instrução de arrastar.
+    await expect(page.getByRole('heading', { name: /^Com o cliente, aguardando retorno/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '1. RH Externo' })).toHaveCount(0);
+    await expect(page.getByText(/Arraste um cartão/)).toHaveCount(0);
 
-    // Movimentação por botão (alternativa ao arrastar e soltar)
-    const card = page.locator('.column').first().locator('.kcard').first();
-    const name = (await card.locator('.kcard-title').innerText()).trim();
-    await card.getByRole('button', { name: /Avançar/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Mover candidato de etapa' });
-    await expect(dialog.getByLabel('Nova etapa')).toHaveValue('2');
-    await dialog.getByRole('button', { name: 'Confirmar movimentação' }).click();
-    await expect(page.getByText('Etapa atualizada e registrada no histórico.')).toBeVisible();
-    await expect(page.locator('.column').nth(1).getByRole('link', { name })).toBeVisible();
-
-    // Histórico
-    await page.locator('.column').nth(1).getByRole('link', { name }).click();
+    const card = page.locator('.client-card').first();
+    await card.getByRole('link', { name: 'Visualizar' }).click();
+    await expect(page.getByRole('tab', { name: 'Triagem' })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Etapa e decisão' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Situação' })).toBeVisible();
     await page.getByRole('tab', { name: 'Histórico' }).click();
-    await expect(page.getByText(/Etapa: RH Externo → RH Interno/).first()).toBeVisible();
     await expect(page).toHaveTitle('Participação — Alpha Select | Gestão de Processos Seletivos'); // sem dado pessoal no título
   });
 
@@ -79,7 +73,11 @@ test.describe('fluxos principais no navegador', () => {
     await page.getByRole('link', { name: 'Cadastrar candidato' }).first().click();
     const nome = `Candidata E2E ${Date.now()}`;
     await page.getByLabel('Nome completo').fill(nome);
-    await page.getByLabel('E-mail').fill(`e2e.${Date.now()}@exemplo.invalid`);
+    // Cadastro interno sem e-mail e sem formação; com CPF e endereço numa linha.
+    await expect(page.getByLabel('E-mail')).toHaveCount(0);
+    await expect(page.getByLabel('Escolaridade')).toHaveCount(0);
+    await page.getByLabel('CPF').fill('529.982.247-25');
+    await page.getByLabel('Endereço completo').fill('Rua das Flores, 100, apto 12, Centro');
     const tel = `(11) 9${String(Date.now()).slice(-8, -4)}-${String(Date.now()).slice(-4)}`;
     await page.getByLabel('Telefone').fill(tel);
     await page.getByLabel('Pretensão salarial (R$)').fill('4.500,00');
@@ -89,6 +87,7 @@ test.describe('fluxos principais no navegador', () => {
     await page.getByRole('tab', { name: 'Dados' }).click();
     await expect(page.getByText(tel)).toBeVisible();
     await expect(page.getByText('R$ 4.500,00')).toBeVisible();
+    await expect(page.getByText('529.982.247-25')).toBeVisible();
 
     // Upload real
     await page.getByRole('tab', { name: /Documentos/ }).click();

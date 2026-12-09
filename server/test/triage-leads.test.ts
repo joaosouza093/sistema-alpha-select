@@ -91,14 +91,10 @@ describe('triagem e envio de leads', () => {
     expect(rows.rowCount).toBe(0);
   });
 
-  it('envio em lote: exige triagem aprovada, move para RH Interno, compartilha o escolhido e avisa o cliente', async () => {
+  it('envio em lote: sem exigir triagem (pedido de dez/2026), move para a etapa seguinte, compartilha o escolhido e avisa o cliente', async () => {
     const { processId, staff, client } = await scenario();
     const a1 = await newApp(staff.agent, processId, { phone: '+5511999990001' });
     const a2 = await newApp(staff.agent, processId, { phone: '+5511999990002' });
-    const notApproved = await staff.agent.post(`/api/processes/${processId}/send-leads`, { items: [sendItem(a1)] });
-    expect(notApproved.statusCode).toBe(409);
-    await evaluate(staff.agent, a1, { triageStatus: 'aprovado_interno' });
-    await evaluate(staff.agent, a2, { triageStatus: 'aprovado_interno' });
     const r = await staff.agent.post(`/api/processes/${processId}/send-leads`, { items: [sendItem(a1), sendItem(a2, { sharePhone: false })] });
     expect(r.statusCode).toBe(200);
     expect(json(r).count).toBe(2);

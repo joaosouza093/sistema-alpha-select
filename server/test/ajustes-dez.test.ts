@@ -122,3 +122,19 @@ describe('equipe Alpha arquiva e exclui processo (documento de 29/11, item 01)',
     expect((await staff.agent.delete(`/api/processes/${processId}`)).statusCode).toBe(200);
   });
 });
+
+describe('cadastro interno simplificado', () => {
+  it('CPF validado e guardado só com números; endereço completo numa linha (até 300)', async () => {
+    const bad = await admin.post('/api/candidates', { fullName: 'Pessoa CPF', cpf: '123.456.789-00' });
+    expect(bad.statusCode).toBe(422);
+    expect(json(bad).error.fields).toHaveProperty('cpf');
+    const address = 'Rua das Palmeiras, 1234, Bloco B, Apartamento 56, Condomínio Jardim das Flores, Vila Nova Conceição, ' +
+      'próximo ao mercado municipal, referência portão azul';
+    const id = await createCandidate(admin, { fullName: 'Pessoa CPF', cpf: '529.982.247-25', postalCode: '01310-100', addressStreet: address });
+    const c = json(await admin.get(`/api/candidates/${id}`));
+    expect(c).toMatchObject({ cpf: '52998224725', addressStreet: address });
+    const v = c.version;
+    expect((await admin.patch(`/api/candidates/${id}`, { expectedVersion: v, cpf: null })).statusCode).toBe(200);
+    expect(json(await admin.get(`/api/candidates/${id}`)).cpf).toBeNull();
+  });
+});

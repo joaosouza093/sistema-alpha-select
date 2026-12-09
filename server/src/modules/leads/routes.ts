@@ -179,7 +179,6 @@ export function registerLeadRoutes(app: FastifyInstance, deps: Deps) {
       if (rows.length !== ids.length) throw notFound('Participação não encontrada neste processo.');
       const problems = rows.flatMap((r) => {
         if (r.sent_at) return [`${r.name}: já enviado`];
-        if (r.triage_status !== 'aprovado_interno') return [`${r.name}: não foi aprovado na triagem`];
         if (r.decision !== 'pendente') return [`${r.name}: possui decisão registrada`];
         return [];
       });
