@@ -80,13 +80,14 @@ test.describe('fluxos principais no navegador', () => {
     await page.getByLabel('Endereço completo').fill('Rua das Flores, 100, apto 12, Centro');
     const tel = `(11) 9${String(Date.now()).slice(-8, -4)}-${String(Date.now()).slice(-4)}`;
     await page.getByLabel('Telefone').fill(tel);
-    await page.getByLabel('Pretensão salarial (R$)').fill('4.500,00');
+    // Sem pretensão, cargo e LinkedIn no cadastro interno (pedido de dez/2026).
+    await expect(page.getByLabel('Pretensão salarial (R$)')).toHaveCount(0);
+    await expect(page.getByLabel('LinkedIn')).toHaveCount(0);
     await page.getByRole('button', { name: 'Cadastrar', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: nome })).toBeVisible();
     await page.reload();
     await page.getByRole('tab', { name: 'Dados' }).click();
     await expect(page.getByText(tel)).toBeVisible();
-    await expect(page.getByText('R$ 4.500,00')).toBeVisible();
     await expect(page.getByText('529.982.247-25')).toBeVisible();
 
     // Upload real

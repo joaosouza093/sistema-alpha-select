@@ -80,6 +80,7 @@ test.describe('telas novas', () => {
     });
     await page.getByRole('button', { name: 'Criar cobrança' }).click();
     await expect(page.getByText(/1 cobrança\(s\) criada\(s\)/)).toBeVisible();
+    await page.getByLabel('Buscar').fill(desc); // a lista é paginada
     await expect(page.getByRole('row', { name: new RegExp(desc) }).getByRole('link', { name: 'Boleto' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Sair' }).click();

@@ -34,7 +34,6 @@ export function CandidateFormPage() {
   const [cpf, setCpf] = useState('');
   const [cityFromCep, setCityFromCep] = useState<'idle' | 'ok' | 'fail'>('idle');
   const [phone, setPhone] = useState('');
-  const [salary, setSalary] = useState('');
   const [notes, setNotes] = useState('');
   const [profile, setProfile] = useState<ProfileValues>(emptyProfile);
   const [tags, setTags] = useState('');
@@ -49,7 +48,6 @@ export function CandidateFormPage() {
     setFullName(c.fullName);
     setCpf(c.cpf ? fmtCpf(c.cpf) : '');
     setPhone(c.phone ?? '');
-    setSalary(c.salaryExpectation !== null ? String(c.salaryExpectation).replace('.', ',') : '');
     setNotes(c.notes ?? '');
     const p = profileFrom(c);
     setProfile({ ...p, addressStreet: fullAddress(p), addressNumber: '', addressComplement: '', addressDistrict: '' });
@@ -91,10 +89,13 @@ export function CandidateFormPage() {
     e.preventDefault();
     setBusy(true);
     setErrors({});
-    // Cadastro interno simplificado (pedido de dez/2026): sem e-mail e sem formação; endereço numa linha.
-    const { educationLevel: _a, educationStatus: _b, course: _c, institution: _d, ...rest } = profilePayload(profile);
+    // Cadastro interno simplificado (pedido de dez/2026): sem e-mail, formação, pretensão, cargo e LinkedIn;
+    // endereço numa linha. Na edição, o que já estava salvo nesses campos é mantido (não é enviado).
+    const {
+      educationLevel: _a, educationStatus: _b, course: _c, institution: _d, desiredRole: _e, linkedinUrl: _f, ...rest
+    } = profilePayload(profile);
     const payload = {
-      fullName, phone: phone || null, salaryExpectation: salary || null, notes: notes || null, cpf: cpf || null,
+      fullName, phone: phone || null, notes: notes || null, cpf: cpf || null,
       ...rest, addressNumber: null, addressComplement: null, addressDistrict: null,
       tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
     };
@@ -155,12 +156,6 @@ export function CandidateFormPage() {
               </SelectField>
             </div>
           )}
-          <div className="grid grid-3">
-            <TextField label="Pretensão salarial (R$)" inputMode="decimal" value={salary} onChange={(e) => setSalary(e.target.value)} error={errors.salaryExpectation} hint="Ex.: 7.500,00" autoComplete="off" />
-            <TextField label="Cargo / Área de interesse" value={profile.desiredRole} onChange={(e) => setProfile({ ...profile, desiredRole: e.target.value })} maxLength={120} error={errors.desiredRole} />
-            <TextField label="LinkedIn" value={profile.linkedinUrl} onChange={(e) => setProfile({ ...profile, linkedinUrl: e.target.value })} maxLength={300}
-              placeholder="linkedin.com/in/perfil" error={errors.linkedinUrl} />
-          </div>
           <TextField label="Etiquetas" value={tags} onChange={(e) => setTags(e.target.value)} list="tag-suggestions" error={errors.tags}
             hint="Separe por vírgula. Ex.: inglês fluente, react, liderança. Servem para filtrar o banco de talentos." />
           <datalist id="tag-suggestions">{tagList.data?.items.map((t) => <option key={t.tag} value={t.tag} />)}</datalist>
