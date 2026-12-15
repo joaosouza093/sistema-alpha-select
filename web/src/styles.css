@@ -139,9 +139,15 @@ a:hover { color: var(--brand); }
 .stat { border-top: 3px solid var(--gold); }
 .stat .value { font-size: 1.9rem; font-weight: 700; color: var(--navy); line-height: 1.2; font-variant-numeric: tabular-nums; }
 
-.dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+/* Rótulo até 45% da largura (rótulo longo quebra linha em vez de espremer o valor). */
+.dl { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 8px 16px; margin: 0; }
 .dl dt { color: var(--text-muted); }
-.dl dd { margin: 0; word-break: break-word; }
+.dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* Perguntas e respostas: uma embaixo da outra. */
+.qa { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.qa li { min-width: 0; }
+.qa .q { color: var(--text-muted); }
+.qa .a { margin-top: 2px; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .dl { grid-template-columns: 1fr; gap: 2px; } .dl dd { margin-bottom: 8px; } }
 
 /* ---------------------------------------------------------------- buttons */
