@@ -130,19 +130,19 @@ function IntakeCard({ a }: { a: Application }) {
         {q.isLoading ? <Loading /> : q.isError ? <ErrorState error={q.error} /> : q.data!.answers.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>A vaga não tinha perguntas.</p>
         ) : (
-          <dl className="dl">
+          <ul className="qa">
             {q.data!.answers.map((x) => (
-              <div key={x.id} style={{ display: 'contents' }}>
-                <dt>{x.text}</dt>
-                <dd>
-                  {x.type === 'texto' ? <span className="pre-wrap">{x.answer}</span> : x.answer === 'sim' ? 'Sim' : 'Não'}
+              <li key={x.id}>
+                <div className="q">{x.text}</div>
+                <div className="a">
+                  <strong className="pre-wrap">{x.type === 'texto' ? x.answer : x.answer === 'sim' ? 'Sim' : 'Não'}</strong>
                   {x.eliminatory && x.answer !== x.expected && <> <span className="badge badge-warning">esperado: {x.expected === 'sim' ? 'Sim' : 'Não'}</span></>}
-                </dd>
-              </div>
+                </div>
+              </li>
             ))}
-          </dl>
+          </ul>
         )}
-        <p className="muted small" style={{ marginBottom: 0 }}>A decisão continua sendo da equipe; as respostas não reprovam ninguém automaticamente.</p>
+        <p className="muted small" style={{ marginTop: 16, marginBottom: 0 }}>A decisão continua sendo da equipe; as respostas não reprovam ninguém automaticamente.</p>
       </div>
     </section>
   );
