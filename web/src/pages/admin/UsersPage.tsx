@@ -37,8 +37,8 @@ export function UsersPage() {
 
   const resend = async (u: UserRow) => {
     try {
-      const r = await api.post<{ inviteLink?: string; validHours?: number }>(`/api/users/${u.id}/invite`);
-      if (r.inviteLink) setShared({ kind: 'convite', name: u.fullName, link: r.inviteLink, validHours: r.validHours ?? 72 });
+      const r = await api.post<InviteResult>(`/api/users/${u.id}/invite`);
+      if (r.inviteLink) setShared({ kind: 'convite', name: u.fullName, link: r.inviteLink, validHours: r.validHours ?? 72, emailSent: r.emailSent, email: u.email });
       else toast.success('Novo convite enviado. O convite anterior foi invalidado.');
       await qc.invalidateQueries({ queryKey: ['users'] });
     } catch (e) {
@@ -168,8 +168,8 @@ function UserModal({ user, companies, onClose, isSelf, onLink }: { user: UserRow
         await api.patch(`/api/users/${user.id}`, body);
         toast.success('Usuário atualizado.');
       } else {
-        const r = await api.post<{ inviteLink?: string; validHours?: number }>('/api/users', { email, fullName, kind, companyId: isClient ? companyId : null });
-        if (r.inviteLink) onLink({ kind: 'convite', name: fullName, link: r.inviteLink, validHours: r.validHours ?? 72 });
+        const r = await api.post<InviteResult>('/api/users', { email, fullName, kind, companyId: isClient ? companyId : null });
+        if (r.inviteLink) onLink({ kind: 'convite', name: fullName, link: r.inviteLink, validHours: r.validHours ?? 72, emailSent: r.emailSent, email });
         else toast.success('Convite enviado por e-mail (válido por 72 horas, uso único).');
       }
       await qc.invalidateQueries({ queryKey: ['users'] });
@@ -210,7 +210,12 @@ export interface SharedLink {
   name: string;
   link: string;
   validHours: number;
+  /** Convite: se também saiu por e-mail (com o e-mail ligado). */
+  emailSent?: boolean;
+  email?: string;
 }
+
+interface InviteResult { inviteLink?: string; validHours?: number; emailSent?: boolean }
 
 /**
  * Exibe o link UMA vez ao administrador (modo sem e-mail). O link não é
@@ -230,6 +235,16 @@ export function SharedLinkModal({ data, onClose }: { data: SharedLink; onClose: 
   return (
     <Modal title={title} onClose={onClose} footer={<><Button onClick={copy} variant="primary">Copiar link</Button><Button onClick={onClose}>Concluir</Button></>}>
       <div className="stack">
+        {data.kind === 'convite' && data.emailSent === true && (
+          <p className="alert alert-success" style={{ margin: 0 }}>
+            Convite enviado por e-mail para <strong>{data.email}</strong>. Se não chegar (veja também o spam), mande o link abaixo.
+          </p>
+        )}
+        {data.kind === 'convite' && data.emailSent === false && data.email && (
+          <p className="alert alert-warning" style={{ margin: 0 }}>
+            Não foi possível enviar o convite por e-mail agora. Mande o link abaixo para a pessoa.
+          </p>
+        )}
         <p>
           Envie este link para <strong>{data.name}</strong> por um canal seguro e individual (por exemplo, mensagem direta),
           nunca em grupos. Ele é de <strong>uso único</strong> e vale por <strong>{data.validHours} horas</strong>.

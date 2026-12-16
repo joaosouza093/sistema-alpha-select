@@ -138,3 +138,22 @@ describe('cadastro interno simplificado', () => {
     expect(json(await admin.get(`/api/candidates/${id}`)).cpf).toBeNull();
   });
 });
+
+describe('convite quando o e-mail falha', () => {
+  it('cria o convite e devolve o link ao administrador para mandar por WhatsApp', async () => {
+    const original = ctx.mailer.send.bind(ctx.mailer);
+    ctx.mailer.send = async () => { throw new Error('Invalid login: 535 Username and Password not accepted'); };
+    try {
+      const r = await admin.post('/api/users', { email: `${uniq('conv')}@example.test`, fullName: 'Pessoa Convite', kind: 'alpha_staff' });
+      expect(r.statusCode).toBe(201);
+      expect(json(r)).toMatchObject({ emailSent: false, emailError: expect.any(String) });
+      expect(json(r).inviteLink).toMatch(/\/convite#token=/);
+      // A mensagem técnica do servidor de e-mail não vai para a tela.
+      expect(JSON.stringify(json(r))).not.toContain('535');
+    } finally {
+      ctx.mailer.send = original;
+    }
+    const ok = await admin.post('/api/users', { email: `${uniq('conv')}@example.test`, fullName: 'Pessoa Convite 2', kind: 'alpha_staff' });
+    expect(json(ok)).toMatchObject({ emailSent: true });
+  });
+});

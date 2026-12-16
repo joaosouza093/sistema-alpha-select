@@ -28,15 +28,21 @@ const userCols = `u.id, u.email, u.full_name as "fullName", u.kind, u.company_id
 
 export function registerUserRoutes(app: FastifyInstance, deps: Deps) {
   /**
-   * Com SMTP, o convite vai por e-mail. No modo manual, o link é devolvido
-   * SOMENTE ao administrador que o gerou (nunca registrado em log/auditoria).
+   * O link do convite é devolvido SOMENTE ao administrador que o gerou (nunca
+   * registrado em log/auditoria), para mandar por WhatsApp se o e-mail não
+   * chegar. Com SMTP, o convite também vai por e-mail; uma falha no envio não
+   * impede o convite e é informada na tela.
    */
   async function deliverInvite(email: string, name: string, token: string) {
-    if (deps.config.mailMode === 'manual') {
-      return { inviteLink: inviteLink(deps, token), validHours: INVITE_TTL_HOURS };
+    const base = { inviteLink: inviteLink(deps, token), validHours: INVITE_TTL_HOURS };
+    if (deps.config.mailMode === 'manual') return { ...base, emailSent: false };
+    try {
+      await sendInviteEmail(deps, email, name, token);
+      return { ...base, emailSent: true };
+    } catch (e) {
+      app.log.error({ err: { message: (e as Error).message, code: (e as { code?: string }).code } }, 'falha ao enviar convite por e-mail');
+      return { ...base, emailSent: false, emailError: 'Não foi possível enviar o e-mail agora.' };
     }
-    await sendInviteEmail(deps, email, name, token);
-    return {};
   }
 
   const adminOnly = (req: Parameters<typeof requireUser>[0]) => {
