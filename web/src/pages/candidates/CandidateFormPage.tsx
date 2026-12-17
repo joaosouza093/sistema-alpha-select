@@ -4,17 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
 import type { Candidate } from '../../api/types';
 import { emptyProfile, profileFrom, profilePayload, type ProfileValues } from '../../components/ProfileFields';
-import { Alert, Button, ErrorState, Loading, PageHeader, SelectField, TextArea, TextField, fieldErrors, usePageTitle, useToast } from '../../components/ui';
-import { UFS, fmtCpf } from '../../lib/format';
-
-const maskCep = (v: string) => {
-  const d = v.replace(/\D/g, '').slice(0, 8);
-  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
-};
-
-/** Endereço antigo em partes → uma linha só (o cadastro interno usa endereço completo). */
-const fullAddress = (p: ProfileValues) =>
-  [p.addressStreet, p.addressNumber, p.addressComplement, p.addressDistrict].map((x) => x.trim()).filter(Boolean).join(', ');
+import { Alert, Button, ErrorState, Loading, PageHeader, TextArea, TextField, fieldErrors, usePageTitle, useToast } from '../../components/ui';
+import { fmtCpf } from '../../lib/format';
+import { AddressBlock, withFullAddress } from '../../components/AddressBlock';
 
 interface Dup {
   matches: { id: string; fullName: string; email: string | null; phone: string | null }[];
@@ -32,7 +24,6 @@ export function CandidateFormPage() {
 
   const [fullName, setFullName] = useState('');
   const [cpf, setCpf] = useState('');
-  const [cityFromCep, setCityFromCep] = useState<'idle' | 'ok' | 'fail'>('idle');
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [profile, setProfile] = useState<ProfileValues>(emptyProfile);
@@ -49,30 +40,9 @@ export function CandidateFormPage() {
     setCpf(c.cpf ? fmtCpf(c.cpf) : '');
     setPhone(c.phone ?? '');
     setNotes(c.notes ?? '');
-    const p = profileFrom(c);
-    setProfile({ ...p, addressStreet: fullAddress(p), addressNumber: '', addressComplement: '', addressDistrict: '' });
+    setProfile(withFullAddress(profileFrom(c)));
     setTags((c.tags ?? []).join(', '));
   }, [existing.data]);
-
-  // Cidade e UF pelo CEP (ViaCEP); se não achar, os campos aparecem para preencher.
-  const onCep = async (raw: string) => {
-    const cep = maskCep(raw);
-    setProfile((p) => ({ ...p, postalCode: cep }));
-    const d = cep.replace(/\D/g, '');
-    if (d.length !== 8) return setCityFromCep('idle');
-    try {
-      const r = await fetch(`https://viacep.com.br/ws/${d}/json/`);
-      const j = (await r.json()) as { erro?: boolean; localidade?: string; uf?: string; logradouro?: string; bairro?: string };
-      if (!r.ok || j.erro || !j.localidade) throw new Error('não encontrado');
-      setProfile((p) => ({
-        ...p, city: j.localidade ?? p.city, state: j.uf ?? p.state,
-        addressStreet: p.addressStreet.trim() ? p.addressStreet : [j.logradouro, j.bairro].filter(Boolean).join(', '),
-      }));
-      setCityFromCep('ok');
-    } catch {
-      setCityFromCep('fail');
-    }
-  };
 
   // Verificação antecipada de duplicidade (não bloqueia o cadastro).
   const checkDup = async () => {
@@ -138,24 +108,7 @@ export function CandidateFormPage() {
               max={new Date().toISOString().slice(0, 10)} min="1900-01-01" error={errors.birthDate} />
             <TextField label="CPF" value={cpf} onChange={(e) => setCpf(e.target.value)} inputMode="numeric" maxLength={14} error={errors.cpf} placeholder="000.000.000-00" autoComplete="off" />
           </div>
-          <div className="grid grid-3">
-            <TextField label="CEP" value={profile.postalCode} onChange={(e) => void onCep(e.target.value)} inputMode="numeric" maxLength={9} error={errors.postalCode}
-              hint={cityFromCep === 'fail' ? 'CEP não encontrado: informe cidade e UF abaixo.'
-                : profile.city ? [profile.city, profile.state].filter(Boolean).join('/') : 'A cidade e a UF vêm pelo CEP.'} />
-            <div style={{ gridColumn: 'span 2' }}>
-              <TextField label="Endereço completo" value={profile.addressStreet} onChange={(e) => setProfile({ ...profile, addressStreet: e.target.value })}
-                maxLength={300} error={errors.addressStreet} placeholder="Rua, número, complemento e bairro" />
-            </div>
-          </div>
-          {(cityFromCep === 'fail' || (cityFromCep === 'idle' && (profile.city || profile.state) && !profile.postalCode)) && (
-            <div className="grid grid-3">
-              <TextField label="Cidade" value={profile.city} onChange={(e) => setProfile({ ...profile, city: e.target.value })} maxLength={120} error={errors.city} />
-              <SelectField label="UF" value={profile.state} onChange={(e) => setProfile({ ...profile, state: e.target.value })} error={errors.state}>
-                <option value="">Selecione</option>
-                {UFS.map((u) => <option key={u} value={u}>{u}</option>)}
-              </SelectField>
-            </div>
-          )}
+          <AddressBlock value={profile} onChange={setProfile} errors={errors} />
           <TextField label="Etiquetas" value={tags} onChange={(e) => setTags(e.target.value)} list="tag-suggestions" error={errors.tags}
             hint="Separe por vírgula. Ex.: inglês fluente, react, liderança. Servem para filtrar o banco de talentos." />
           <datalist id="tag-suggestions">{tagList.data?.items.map((t) => <option key={t.tag} value={t.tag} />)}</datalist>

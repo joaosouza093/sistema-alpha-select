@@ -28,24 +28,21 @@ const talent = (data: Record<string, unknown>) => {
 };
 
 describe('perfil completo do candidato', () => {
-  it('portal exige telefone, nascimento, cidade, UF, CEP, área de interesse e escolaridade', async () => {
+  it('portal exige telefone, nascimento, CPF, CEP, cidade, UF e endereço completo; formação é uma linha opcional', async () => {
     const base = { fullName: 'Pessoa Completa', email: `${uniq('perfil')}@example.test`, phone: '(11) 97777-6666', acceptPrivacy: true };
     const r = await talent(base);
     expect(r.statusCode).toBe(422);
-    expect(Object.keys(json(r).error.fields).sort()).toEqual(['birthDate', 'city', 'desiredRole', 'educationLevel', 'postalCode', 'state']);
+    expect(Object.keys(json(r).error.fields).sort()).toEqual(['addressStreet', 'birthDate', 'city', 'cpf', 'postalCode', 'state']);
     expect((await talent({ ...base, ...PORTAL_PROFILE, state: 'XX' })).statusCode).toBe(422);
     expect((await talent({ ...base, ...PORTAL_PROFILE, birthDate: '2999-01-01' })).statusCode).toBe(422);
-    expect((await talent({ ...base, ...PORTAL_PROFILE, linkedinUrl: 'https://example.com/eu' })).statusCode).toBe(422);
+    expect((await talent({ ...base, ...PORTAL_PROFILE, cpf: '111.111.111-11' })).statusCode).toBe(422);
 
-    const ok = await talent({
-      ...base, ...PORTAL_PROFILE, addressStreet: 'Av. Paulista', addressNumber: '1000', addressDistrict: 'Bela Vista',
-      linkedinUrl: 'linkedin.com/in/pessoa-completa', course: 'Estatística', institution: 'USP', educationStatus: 'concluido',
-    });
+    const ok = await talent({ ...base, ...PORTAL_PROFILE, course: 'Superior em Recursos Humanos' });
     expect(ok.statusCode).toBe(201);
     const id = json(await admin.get(`/api/candidates?q=${encodeURIComponent(base.email)}`)).items[0].id;
     expect(json(await admin.get(`/api/candidates/${id}`))).toMatchObject({
-      birthDate: '1990-05-10', state: 'SP', postalCode: '01310100', desiredRole: 'Analista de Dados', educationLevel: 'superior',
-      addressStreet: 'Av. Paulista', linkedinUrl: 'https://linkedin.com/in/pessoa-completa', course: 'Estatística', educationStatus: 'concluido',
+      birthDate: '1990-05-10', cpf: '52998224725', state: 'SP', postalCode: '01310100',
+      addressStreet: 'Av. Paulista, 1000, apto 12, Bela Vista', course: 'Superior em Recursos Humanos', educationLevel: null,
     });
   });
 

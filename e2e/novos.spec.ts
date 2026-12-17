@@ -144,11 +144,16 @@ test.describe('telas novas', () => {
     await visitor.getByLabel('E-mail').fill(email);
     await visitor.getByLabel('Telefone / WhatsApp').fill('(11) 98765-4321');
     await visitor.getByLabel('Data de nascimento').fill('1992-03-15');
+    // Mesmo formato do cadastro interno (dez/2026): CPF, CEP + endereço numa linha, formação numa linha.
+    await expect(visitor.getByLabel('Escolaridade')).toHaveCount(0);
+    await expect(visitor.getByLabel('Pretensão salarial (R$)')).toHaveCount(0);
+    await visitor.getByLabel('CPF').fill('529.982.247-25');
     await visitor.getByLabel('CEP').fill('01310100');
+    await visitor.getByLabel('Endereço completo').fill('Av. Paulista, 1000, apto 12, Bela Vista');
+    // Sem acesso ao ViaCEP aqui: cidade e UF aparecem para digitar.
     await visitor.getByRole('textbox', { name: 'Cidade' }).fill('São Paulo');
-    await visitor.getByLabel('Estado (UF)').selectOption('SP');
-    await visitor.getByLabel('Cargo / Área de interesse').fill('Analista Financeiro');
-    await visitor.getByLabel('Escolaridade').selectOption('superior');
+    await visitor.getByLabel('UF').selectOption('SP');
+    await visitor.getByLabel('Formação').fill('Superior em Administração');
     await visitor.getByLabel(/receber avisos sobre esta candidatura pelo WhatsApp/).check();
     await visitor.locator('#curriculo').setInputFiles({
       name: 'curriculo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'),
@@ -180,7 +185,8 @@ test.describe('telas novas', () => {
 
     await page.goto(`/meus-dados#token=${token}`);
     await expect(page.getByRole('heading', { name: 'Dados pessoais' })).toBeVisible();
-    await page.getByLabel('Cidade').fill('Campinas');
+    await page.getByLabel('Endereço completo').fill('Rua das Flores, 100, Centro');
+    await page.getByLabel('Formação').fill('Técnico em Administração');
     await page.getByRole('button', { name: 'Salvar' }).click();
     await expect(page.getByText('Dados atualizados.')).toBeVisible();
     await page.getByLabel(/Receber avisos pelo WhatsApp/).check();

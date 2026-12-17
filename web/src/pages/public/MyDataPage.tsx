@@ -7,7 +7,8 @@ import { PublicLayout } from './PublicLayout';
 import type { AdmissionData } from '../../api/types';
 import { UFS, maritalLabel, sexLabel, fmtCpf } from '../../lib/format';
 import { SelectField, TextArea } from '../../components/ui';
-import { ProfileFields, profileFrom, profilePayload } from '../../components/ProfileFields';
+import { profileFrom, profilePayload } from '../../components/ProfileFields';
+import { AddressBlock, withFullAddress } from '../../components/AddressBlock';
 import { OpenJobsCard } from './QuickApply';
 
 interface MyData {
@@ -249,24 +250,19 @@ function ConsentCard({ data, capi, onDone }: CardProps) {
 }
 
 function ProfileForm({ data, capi, onDone }: CardProps) {
-  const [f, setF] = useState({
-    fullName: data.fullName,
-    phone: data.phone ? fmtPhone(data.phone) : '',
-    salary: data.salaryExpectation == null ? '' : String(data.salaryExpectation).replace('.', ','),
-  });
-  const [profile, setProfile] = useState(() => profileFrom(data));
+  const [f, setF] = useState({ fullName: data.fullName, phone: data.phone ? fmtPhone(data.phone) : '' });
+  // Mesmos campos do cadastro (dez/2026). Os campos antigos que não aparecem mais seguem como estavam.
+  const [profile, setProfile] = useState(() => withFullAddress(profileFrom(data)));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const cents = f.salary.trim() ? parseMoneyToCents(f.salary) : null;
-    if (f.salary.trim() && cents === null) return setErrors({ salaryExpectation: 'Valor inválido.' });
     setBusy(true);
     setErrors({});
     try {
       await capi.patch('/api/public/my-data', {
-        ...profilePayload(profile), fullName: f.fullName, phone: f.phone || null, salaryExpectation: cents === null ? null : cents / 100,
+        ...profilePayload(profile), fullName: f.fullName, phone: f.phone || null, salaryExpectation: data.salaryExpectation,
       });
       await onDone('Dados atualizados.');
     } catch (err) {
@@ -282,13 +278,14 @@ function ProfileForm({ data, capi, onDone }: CardProps) {
         {errors._ && <Alert>{errors._}</Alert>}
         <TextField label="Nome completo" value={f.fullName} onChange={set('fullName')} maxLength={160} error={errors.fullName} required />
         <TextField label="E-mail" value={data.email} disabled hint="O e-mail identifica seu cadastro. Para trocar, fale com a Alpha Select." />
-        <TextField label="Telefone / WhatsApp" type="tel" value={f.phone} onChange={set('phone')} error={errors.phone} />
-        <ProfileFields value={profile} onChange={setProfile} errors={errors} sections={['personal', 'address']} />
-        <h3 className="form-section">Informações profissionais</h3>
-        <ProfileFields value={profile} onChange={setProfile} errors={errors} sections={['professional']} />
-        <TextField label="Pretensão salarial (R$)" inputMode="decimal" value={f.salary} onChange={set('salary')} error={errors.salaryExpectation} />
-        <h3 className="form-section">Formação</h3>
-        <ProfileFields value={profile} onChange={setProfile} errors={errors} sections={['education']} framed={false} />
+        <div className="grid grid-2">
+          <TextField label="Telefone / WhatsApp" type="tel" value={f.phone} onChange={set('phone')} error={errors.phone} />
+          <TextField label="Data de nascimento" type="date" value={profile.birthDate} onChange={(e) => setProfile((p) => ({ ...p, birthDate: e.target.value }))}
+            max={new Date().toISOString().slice(0, 10)} min="1900-01-01" error={errors.birthDate} />
+        </div>
+        <AddressBlock value={profile} onChange={setProfile} errors={errors} />
+        <TextField label="Formação" value={profile.course} onChange={(e) => setProfile((p) => ({ ...p, course: e.target.value }))} maxLength={120}
+          placeholder="Ex.: Técnico em Administração, Superior em Recursos Humanos" error={errors.course} />
         {data.records > 1 && <p className="muted small" style={{ margin: 0 }}>Encontramos {data.records} cadastros com seu e-mail; a correção vale para todos.</p>}
         <div><Button type="submit" variant="primary" loading={busy} disabled={f.fullName.trim().length < 2}>Salvar</Button></div>
       </form>
