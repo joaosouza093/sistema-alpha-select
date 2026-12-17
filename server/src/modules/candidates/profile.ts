@@ -100,7 +100,8 @@ export const zProfile = z.object({
 export type Profile = z.infer<typeof zProfile>;
 
 /** Campos que o formulário público exige (pedido da Alpha Select). */
-export const PORTAL_REQUIRED: (keyof Profile)[] = ['birthDate', 'city', 'state', 'postalCode', 'desiredRole', 'educationLevel'];
+/** Dez/2026: os mesmos do cadastro interno (CPF e endereço numa linha); sem cargo nem escolaridade. */
+export const PORTAL_REQUIRED: (keyof Profile)[] = ['birthDate', 'cpf', 'postalCode', 'city', 'state', 'addressStreet'];
 
 export const requireFields = <T extends Record<string, unknown>>(schema: z.ZodType<T>, fields: string[]) =>
   schema.superRefine((v, ctx) => {

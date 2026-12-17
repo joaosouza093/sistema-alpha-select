@@ -2,9 +2,9 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
 import { Alert, Button, Checkbox, TextField, fieldErrors } from '../../components/ui';
-import { parseMoneyToCents } from '../../lib/format';
 import { QuestionField, allAnswered, type PublicQuestion } from './QuestionField';
-import { ProfileFields, emptyProfile, portalProfileComplete, profilePayload, type ProfileValues } from '../../components/ProfileFields';
+import { emptyProfile, type ProfileValues } from '../../components/ProfileFields';
+import { AddressBlock } from '../../components/AddressBlock';
 
 const ACCEPT = '.pdf,.doc,.docx,.odt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text';
 
@@ -14,7 +14,7 @@ const ACCEPT = '.pdf,.doc,.docx,.odt,application/pdf,application/msword,applicat
  */
 export function ApplyForm({ endpoint, questions = [], title }: { endpoint: string; questions?: PublicQuestion[]; title: string }) {
   const opts = useQuery({ queryKey: ['auth-options'], queryFn: () => api.get<{ maxUploadMb?: number }>('/api/auth/options'), staleTime: Infinity });
-  const [f, setF] = useState({ fullName: '', email: '', phone: '', salary: '' });
+  const [f, setF] = useState({ fullName: '', email: '', phone: '', cpf: '' });
   const [profile, setProfile] = useState<ProfileValues>(emptyProfile);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [file, setFile] = useState<File | null>(null);
@@ -29,10 +29,11 @@ export function ApplyForm({ endpoint, questions = [], title }: { endpoint: strin
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const maxMb = opts.data?.maxUploadMb ?? 4;
   const tooBig = !!file && file.size > maxMb * 1024 * 1024;
-  const salaryCents = f.salary ? parseMoneyToCents(f.salary) : null;
   const answeredAll = allAnswered(questions, answers);
-  const ready = f.fullName.trim().length >= 2 && f.email && f.phone.trim() && portalProfileComplete(profile) && file && !tooBig && accept && answeredAll
-    && (!f.salary || salaryCents !== null);
+  // Mesmos dados do cadastro interno (pedido de dez/2026), mais e-mail para o candidato acompanhar.
+  const profileOk = [profile.birthDate, profile.postalCode, profile.city, profile.state, profile.addressStreet].every((v) => v.trim())
+    && f.cpf.replace(/\D/g, '').length === 11;
+  const ready = f.fullName.trim().length >= 2 && f.email && f.phone.trim() && profileOk && file && !tooBig && accept && answeredAll;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -44,8 +45,13 @@ export function ApplyForm({ endpoint, questions = [], title }: { endpoint: strin
       fullName: f.fullName,
       email: f.email,
       phone: f.phone || null,
-      ...profilePayload(profile),
-      salaryExpectation: salaryCents !== null ? salaryCents / 100 : null,
+      cpf: f.cpf,
+      birthDate: profile.birthDate,
+      postalCode: profile.postalCode,
+      city: profile.city.trim(),
+      state: profile.state,
+      addressStreet: profile.addressStreet.trim(),
+      course: profile.course.trim() || null,
       answers: questions.map((q) => ({ id: q.id, answer: (answers[q.id] ?? '').trim() })),
       acceptPrivacy: accept,
       whatsappOptIn: whatsapp && !!f.phone,
@@ -80,13 +86,14 @@ export function ApplyForm({ endpoint, questions = [], title }: { endpoint: strin
         <Checkbox checked={whatsapp} onChange={(e) => setWhatsapp(e.target.checked)}
           label="Quero receber avisos sobre esta candidatura pelo WhatsApp (para cancelar, é só responder SAIR)." />
       )}
-      <ProfileFields value={profile} onChange={setProfile} errors={errors} required sections={['personal', 'address']} />
-      <h3 className="form-section">Informações profissionais</h3>
-      <ProfileFields value={profile} onChange={setProfile} errors={errors} required sections={['professional']} />
-      <TextField label="Pretensão salarial (R$)" value={f.salary} onChange={set('salary')} inputMode="decimal"
-        error={f.salary && salaryCents === null ? 'Valor inválido.' : errors.salaryExpectation} hint="Opcional." />
-      <h3 className="form-section">Formação</h3>
-      <ProfileFields value={profile} onChange={setProfile} errors={errors} required framed={false} sections={['education']} />
+      <div className="grid grid-2">
+        <TextField label="Data de nascimento" type="date" value={profile.birthDate} onChange={(e) => setProfile((p) => ({ ...p, birthDate: e.target.value }))}
+          max={new Date().toISOString().slice(0, 10)} min="1900-01-01" required error={errors.birthDate} autoComplete="bday" />
+        <TextField label="CPF" value={f.cpf} onChange={set('cpf')} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" required error={errors.cpf} />
+      </div>
+      <AddressBlock value={profile} onChange={setProfile} errors={errors} required />
+      <TextField label="Formação" value={profile.course} onChange={(e) => setProfile((p) => ({ ...p, course: e.target.value }))} maxLength={120}
+        placeholder="Ex.: Técnico em Administração, Superior em Recursos Humanos" hint="Opcional." error={errors.course} />
       {questions.map((q) => (
         <QuestionField key={q.id} q={q} name={`q-${q.id}`} value={answers[q.id]} onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))} />
       ))}

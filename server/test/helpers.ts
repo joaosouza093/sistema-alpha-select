@@ -224,6 +224,6 @@ export const PDF = Buffer.from(
 
 /** Campos que o formulário público exige além de nome, e-mail e telefone. */
 export const PORTAL_PROFILE = {
-  birthDate: '1990-05-10', city: 'São Paulo', state: 'SP', postalCode: '01310-100',
-  desiredRole: 'Analista de Dados', educationLevel: 'superior',
+  birthDate: '1990-05-10', cpf: '529.982.247-25', city: 'São Paulo', state: 'SP', postalCode: '01310-100',
+  addressStreet: 'Av. Paulista, 1000, apto 12, Bela Vista',
 } as const;
