@@ -98,6 +98,18 @@ describe('cadastro pelo site', () => {
     expect(ctx.mailer.outbox.some((m) => m.to === adminEmail && m.subject.includes('Novo cadastro'))).toBe(true);
   });
 
+  it('sem o e-mail confirmado, aprova quando o administrador confirmou por telefone e devolve o link do convite', async () => {
+    const body = signupBody({ cnpj: null });
+    await new Agent(ctx).post('/api/auth/signup', body);
+    const pend = json(await admin.get('/api/signups')).items.find((i: { email: string }) => i.email === body.email);
+    expect((await admin.post(`/api/signups/${pend.id}/approve`, { confirmedByPhone: false })).statusCode).toBe(422);
+    const r = await admin.post(`/api/signups/${pend.id}/approve`, { kind: 'client_manager', confirmedByPhone: true });
+    expect(r.statusCode).toBe(200);
+    expect(json(r).inviteLink).toMatch(/\/convite#token=/);
+    const audit = await ctx.owner.query("select details from audit_events where action = 'signup.approved' and entity_id = $1", [pend.id]);
+    expect(audit.rows[0].details).toMatchObject({ confirmedByPhone: true });
+  });
+
   it('aprovação cria empresa e usuário com a senha escolhida; sem acesso a processos', async () => {
     const { body, id } = await signupAndVerify({ cnpj: null });
     const r = await admin.post(`/api/signups/${id}/approve`, { kind: 'client_manager' });

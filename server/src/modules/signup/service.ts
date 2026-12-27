@@ -156,13 +156,14 @@ export async function approveSignup(
   deps: Deps,
   adminId: string,
   id: string,
-  opts: { kind: 'client_user' | 'client_manager'; companyId: string | null },
+  opts: { kind: 'client_user' | 'client_manager'; companyId: string | null; confirmedByPhone?: boolean },
   ip: string,
 ) {
   const result = await withTx(deps.pools.owner, async (db) => {
     const r = await lockPending(db, id);
-    if (emailVerificationEnabled(deps) && !r.email_verified_at) {
-      throw new AppError(422, 'invalid', 'O solicitante ainda não confirmou o e-mail.');
+    // Sem o e-mail confirmado, o administrador aprova se confirmou com a empresa por telefone.
+    if (emailVerificationEnabled(deps) && !r.email_verified_at && !opts.confirmedByPhone) {
+      throw new AppError(422, 'invalid', 'O solicitante ainda não confirmou o e-mail. Confirme com a empresa por telefone e marque a confirmação para aprovar.');
     }
     const exists = await db.query('select 1 from users where email = $1', [r.email]);
     if (exists.rowCount) throw conflict('Já existe um usuário com este e-mail.');
@@ -204,7 +205,9 @@ export async function approveSignup(
         where id = $1`,
       [id, adminId, companyId, userId],
     );
-    await insertAudit(db, adminId, 'signup.approved', 'signup_request', id, ip, { userId, companyId, kind: opts.kind });
+    await insertAudit(db, adminId, 'signup.approved', 'signup_request', id, ip, {
+      userId, companyId, kind: opts.kind, ...(r.email_verified_at ? {} : { confirmedByPhone: !!opts.confirmedByPhone }),
+    });
     return { email: r.email, name: r.full_name, userId, companyId, inviteToken };
   });
 

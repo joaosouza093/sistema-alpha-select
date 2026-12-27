@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, qs } from '../../api/client';
 import type { Company, SignupRow } from '../../api/types';
-import { Alert, Button, Empty, ErrorState, Loading, Modal, PageHeader, SelectField, Tabs, TextArea, usePageTitle, useToast } from '../../components/ui';
+import { Alert, Button, Checkbox, Empty, ErrorState, Loading, Modal, PageHeader, SelectField, Tabs, TextArea, usePageTitle, useToast } from '../../components/ui';
 import { fmtCnpj, fmtDateTime, fmtPhone } from '../../lib/format';
 import { SharedLinkModal, type SharedLink } from './UsersPage';
 
@@ -62,11 +62,7 @@ export function SignupsPage() {
                     </td>
                     {status === 'pendente' && (
                       <td className="actions">
-                        <Button size="sm" variant="primary" onClick={() => setApproving(s)}
-                          disabled={list.data!.emailVerification && !s.emailVerifiedAt}
-                          title={list.data!.emailVerification && !s.emailVerifiedAt ? 'Aguardando a pessoa confirmar o e-mail' : undefined}>
-                          Aprovar
-                        </Button>{' '}
+                        <Button size="sm" variant="primary" onClick={() => setApproving(s)}>Aprovar</Button>{' '}
                         <Button size="sm" variant="danger" onClick={() => setRejecting(s)}>Recusar</Button>
                       </td>
                     )}
@@ -78,7 +74,8 @@ export function SignupsPage() {
         )}
       </section>
       {approving && (
-        <ApproveModal signup={approving} companies={companies.data?.items.filter((c) => c.isActive) ?? []}
+        <ApproveModal signup={approving} needsPhone={!!list.data?.emailVerification && !approving.emailVerifiedAt}
+          companies={companies.data?.items.filter((c) => c.isActive) ?? []}
           onClose={() => setApproving(null)} onLink={setShared} />
       )}
       {rejecting && <RejectModal signup={rejecting} onClose={() => setRejecting(null)} />}
@@ -87,7 +84,10 @@ export function SignupsPage() {
   );
 }
 
-function ApproveModal({ signup, companies, onClose, onLink }: { signup: SignupRow; companies: Company[]; onClose: () => void; onLink: (l: SharedLink) => void }) {
+function ApproveModal({ signup, needsPhone, companies, onClose, onLink }: {
+  signup: SignupRow; needsPhone: boolean; companies: Company[]; onClose: () => void; onLink: (l: SharedLink) => void;
+}) {
+  const [phoneOk, setPhoneOk] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
   const [kind, setKind] = useState<'client_user' | 'client_manager'>('client_manager');
@@ -96,7 +96,9 @@ function ApproveModal({ signup, companies, onClose, onLink }: { signup: SignupRo
   const save = async () => {
     setBusy(true);
     try {
-      const r = await api.post<{ inviteLink?: string; validHours?: number }>(`/api/signups/${signup.id}/approve`, { kind, companyId: companyId || null });
+      const r = await api.post<{ inviteLink?: string; validHours?: number }>(`/api/signups/${signup.id}/approve`, {
+        kind, companyId: companyId || null, ...(needsPhone ? { confirmedByPhone: phoneOk } : {}),
+      });
       if (r.inviteLink) onLink({ kind: 'convite', name: signup.fullName, link: r.inviteLink, validHours: r.validHours ?? 72 });
       else toast.success('Cadastro aprovado. A pessoa foi avisada por e-mail e já pode entrar.');
       await Promise.all([qc.invalidateQueries({ queryKey: ['signups'] }), qc.invalidateQueries({ queryKey: ['companies'] }), qc.invalidateQueries({ queryKey: ['users'] })]);
@@ -109,9 +111,17 @@ function ApproveModal({ signup, companies, onClose, onLink }: { signup: SignupRo
   };
   return (
     <Modal title="Aprovar cadastro" onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={save} loading={busy}>Aprovar</Button></>}>
+      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={save} loading={busy} disabled={needsPhone && !phoneOk}>Aprovar</Button></>}>
       <div className="stack">
         <p><strong>{signup.fullName}</strong> ({signup.email}) — {signup.companyName}</p>
+        {needsPhone && (
+          <>
+            <Alert kind="warning">
+              Esta pessoa ainda não confirmou o e-mail. Antes de aprovar, confirme com a empresa por telefone que o cadastro é dela.
+            </Alert>
+            <Checkbox label="Confirmei com a empresa por telefone" checked={phoneOk} onChange={(e) => setPhoneOk(e.target.checked)} />
+          </>
+        )}
         <SelectField label="Empresa" value={companyId} onChange={(e) => setCompanyId(e.target.value)}
           hint={signup.matchingCompanyId ? 'Já existe uma empresa com este nome ou CNPJ.' : undefined}>
           {!signup.matchingCompanyId && <option value="">Criar nova empresa “{signup.companyName}”</option>}

@@ -113,6 +113,7 @@ export function registerSignupRoutes(app: FastifyInstance, deps: Deps) {
         .object({
           kind: z.enum(['client_user', 'client_manager']).default('client_user'),
           companyId: zUuid.nullish().transform((v) => v ?? null),
+          confirmedByPhone: z.boolean().default(false),
         })
         .strict(),
       req.body,

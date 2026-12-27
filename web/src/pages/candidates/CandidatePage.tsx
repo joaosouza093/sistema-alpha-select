@@ -10,6 +10,7 @@ import {
 } from '../../components/ui';
 import { DocumentPreview } from '../../components/DocumentPreview';
 import { ParticipationActions, ReleaseCheckbox } from '../../components/ParticipationActions';
+import { SendLeadsModal } from '../../components/SendLeadsModal';
 import { fmtCpf, maritalLabel, sexLabel, docKindLabel, educationLabel, educationStatusLabel, fmtCep, fmtDateTime, fmtDay, fmtMoney, fmtPhone, fmtSize, templateLabel } from '../../lib/format';
 
 type Tab = 'dados' | 'participacoes' | 'documentos';
@@ -150,6 +151,7 @@ function ApplicationsTab({ c }: { c: Candidate }) {
   const [adding, setAdding] = useState(false);
   const qc = useQueryClient();
   const reload = () => qc.invalidateQueries({ queryKey: ['candidate', c.id] });
+  const [sending, setSending] = useState<Candidate['applications'][number] | null>(null);
   const stages = useQuery({ queryKey: ['stages'], queryFn: () => api.get<{ items: Stage[] }>('/api/stages'), staleTime: Infinity });
   const stageName = (id: number) => stages.data?.items.find((s) => s.id === id)?.name ?? '';
   return (
@@ -176,6 +178,9 @@ function ApplicationsTab({ c }: { c: Candidate }) {
                     {!a.archivedAt && a.sentAt && <span className="badge badge-info">Com o cliente</span>}
                   </td>
                   <td data-label="Ações">
+                    {a.processStatus === 'em_andamento' && !a.sentAt && !a.archivedAt && a.decision === 'pendente' && (
+                      <><Button size="sm" variant="primary" onClick={() => setSending(a)}>Enviar ao cliente</Button>{' '}</>
+                    )}
                     {a.processStatus === 'em_andamento' ? (
                       <ParticipationActions applicationId={a.id} version={a.version} archived={!!a.archivedAt}
                         candidateName={c.fullName} processTitle={a.processTitle} onChanged={reload} />
@@ -188,6 +193,10 @@ function ApplicationsTab({ c }: { c: Candidate }) {
         </div>
       )}
       {adding && <AddToProcessModal c={c} onClose={() => setAdding(false)} />}
+      {sending && (
+        <SendLeadsModal processId={sending.processId} candidates={[{ applicationId: sending.id, name: c.fullName }]}
+          onClose={() => setSending(null)} onDone={() => { setSending(null); void reload(); }} />
+      )}
     </section>
   );
 }
