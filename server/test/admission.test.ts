@@ -24,6 +24,16 @@ const linkToken = (to: string) => {
 const cand = (token: string) => ({
   get: (url: string) => ctx.app.inject({ method: 'GET', url, headers: { 'x-candidate-token': token } }),
   put: (url: string, payload: object) => ctx.app.inject({ method: 'PUT', url, headers: { 'x-candidate-token': token }, payload }),
+  del: (url: string) => ctx.app.inject({ method: 'DELETE', url, headers: { 'x-candidate-token': token } }),
+  upload: (item: string, filename = 'rg.pdf', content: Buffer = PDF, type = 'application/pdf') => {
+    const b = `----adm${Math.random().toString(16).slice(2)}`;
+    const head = `--${b}\r\nContent-Disposition: form-data; name="arquivo"; filename="${filename}"\r\nContent-Type: ${type}\r\n\r\n`;
+    const payload = Buffer.concat([Buffer.from(head), content, Buffer.from(`\r\n--${b}--\r\n`)]);
+    return ctx.app.inject({
+      method: 'POST', url: `/api/public/my-data/admission-docs?item=${item}`, payload,
+      headers: { 'x-candidate-token': token, 'content-type': `multipart/form-data; boundary=${b}` },
+    });
+  },
 });
 
 const FORM = {
@@ -68,7 +78,7 @@ describe('dados pessoais para admissão', () => {
 
     await approve(s.appId);
     const mail = [...ctx.mailer.outbox].reverse().find((m) => m.to === s.email)!;
-    expect(mail.subject).toContain('Complete seus dados');
+    expect(mail.subject).toContain('dados e documentos');
     const c = cand(linkToken(s.email));
     const me = json(await c.get('/api/public/my-data'));
     expect(me.admission.available).toBe(true);
@@ -122,5 +132,53 @@ describe('dados pessoais para admissão', () => {
     }
     const kinds = json(await admin.get(`/api/candidates/${id}`)).documents.map((d: any) => d.kind).sort();
     expect(kinds).toEqual(['antecedentes_criminais', 'processos']);
+  });
+
+  it('documentos da admissão: candidato aprovado anexa pelo link; equipe e cliente veem; só remove o que enviou', async () => {
+    const s = await approvedScenario();
+    await new Agent(ctx).post('/api/public/my-data/request', { email: s.email });
+    const early = cand(linkToken(s.email));
+    expect((await early.upload('rg')).statusCode).toBe(403);
+
+    await approve(s.appId);
+    const c = cand(linkToken(s.email));
+    expect((await c.upload('inexistente')).statusCode).toBe(422);
+    expect((await c.upload('rg', 'rg.docx', Buffer.from('PK\x03\x04'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).statusCode).toBe(415);
+    expect((await c.upload('rg', 'rg-frente.pdf')).statusCode).toBe(201);
+    expect((await c.upload('rg', 'rg-verso.pdf')).statusCode).toBe(201);
+    expect((await c.upload('cpf', 'cpf.pdf')).statusCode).toBe(201);
+
+    const docs = json(await c.get('/api/public/my-data')).documents.filter((d: any) => d.admissionItem);
+    expect(docs.map((d: any) => d.admissionItem).sort()).toEqual(['cpf', 'rg', 'rg']);
+    expect(docs.every((d: any) => d.removable)).toBe(true);
+
+    // Equipe vê na ficha com o item; cliente vê na participação aprovada.
+    const team = json(await admin.get(`/api/candidates/${s.candidateId}`)).documents.filter((d: any) => d.admissionItem);
+    expect(team).toHaveLength(3);
+    const manager = await inviteUser(ctx, admin, 'client_manager', s.companyId);
+    await addMember(admin, s.processId, manager.id, { canDecide: true });
+    const seen = json(await manager.agent.get(`/api/applications/${s.appId}/documents`)).items.filter((d: any) => d.admissionItem);
+    expect(seen.map((d: any) => d.admissionItem).sort()).toEqual(['cpf', 'rg', 'rg']);
+
+    // Remove o próprio envio; não remove arquivo enviado pela equipe.
+    const cpf = docs.find((d: any) => d.admissionItem === 'cpf');
+    expect((await c.del(`/api/public/my-data/admission-docs/${cpf.id}`)).statusCode).toBe(200);
+    expect((await c.del(`/api/public/my-data/admission-docs/${cpf.id}`)).statusCode).toBe(404);
+    const b = `----staff${Date.now()}`;
+    const payload = Buffer.concat([
+      Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="kind"\r\n\r\noutro\r\n` +
+        `--${b}\r\nContent-Disposition: form-data; name="admissionItem"\r\n\r\naso\r\n` +
+        `--${b}\r\nContent-Disposition: form-data; name="file"; filename="aso.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+      PDF, Buffer.from(`\r\n--${b}--\r\n`),
+    ]);
+    const up = await admin.request('POST', `/api/candidates/${s.candidateId}/documents`, payload, { 'content-type': `multipart/form-data; boundary=${b}` });
+    expect(up.statusCode).toBe(201);
+    const aso = json(await c.get('/api/public/my-data')).documents.find((d: any) => d.admissionItem === 'aso');
+    expect(aso).toMatchObject({ removable: false });
+    expect((await c.del(`/api/public/my-data/admission-docs/${aso.id}`)).statusCode).toBe(404);
+    const kinds = (await ctx.owner.query("select kind, admission_item from documents where candidate_id = $1 and admission_item = 'aso'", [s.candidateId])).rows;
+    expect(kinds).toEqual([{ kind: 'documento', admission_item: 'aso' }]);
+    const audits = await ctx.owner.query("select count(*)::int as n from audit_events where action = 'candidate.admission_document'");
+    expect(audits.rows[0].n).toBeGreaterThanOrEqual(3);
   });
 });

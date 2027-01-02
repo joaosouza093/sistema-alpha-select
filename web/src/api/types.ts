@@ -157,6 +157,8 @@ export interface CandidateRow {
 export interface DocumentRow {
   id: string;
   kind: 'curriculo' | 'documento' | 'antecedentes_criminais' | 'processos' | 'outro';
+  /** Item da lista de documentos da admissão (RG, CPF...), quando for um deles. */
+  admissionItem?: import('../lib/format').AdmissionItem | null;
   name: string;
   mimeType: string;
   size: number;

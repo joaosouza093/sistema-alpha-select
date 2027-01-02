@@ -399,7 +399,7 @@ export function registerApplicationRoutes(app: FastifyInstance, deps: Deps) {
     return asUser(deps, req, async (db, user) => {
       await loadApp(db, id);
       const { rows } = await db.query(
-        `select d.id, d.kind, d.original_name as "name", d.mime_type as "mimeType", d.size_bytes as "size",
+        `select d.id, d.kind, d.admission_item as "admissionItem", d.original_name as "name", d.mime_type as "mimeType", d.size_bytes as "size",
                 d.created_at as "createdAt", app.person_label(d.uploaded_by) as "uploadedByName",
                 ad.shared_with_client as "sharedWithClient"
            from application_documents ad
@@ -421,7 +421,7 @@ export function registerApplicationRoutes(app: FastifyInstance, deps: Deps) {
     return asUser(deps, req, async (db) => {
       await loadApp(db, id);
       const { rows } = await db.query(
-        `select d.id, d.kind, d.original_name as "name", d.size_bytes as "size", d.created_at as "createdAt",
+        `select d.id, d.kind, d.admission_item as "admissionItem", d.original_name as "name", d.size_bytes as "size", d.created_at as "createdAt",
                 ad.document_id is not null as "linked", coalesce(ad.shared_with_client, false) as "sharedWithClient"
            from applications a
            join documents d on d.candidate_id = a.candidate_id
