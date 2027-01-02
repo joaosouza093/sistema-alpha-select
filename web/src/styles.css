@@ -143,6 +143,14 @@ a:hover { color: var(--brand); }
 .dl { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 8px 16px; margin: 0; }
 .dl dt { color: var(--text-muted); }
 .dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.admission-checklist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; }
+.admission-checklist li { display: flex; align-items: baseline; gap: 6px; }
+.admission-checklist .badge { flex: none; }
+.admission-docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.admission-docs > li { padding: 12px 0; border-top: 1px solid var(--border); display: grid; gap: 6px; }
+.admission-docs > li:first-child { border-top: none; padding-top: 0; }
+.admission-files { margin: 0; padding-left: 18px; }
+.admission-files li { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
 /* Perguntas e respostas: uma embaixo da outra. */
 .qa { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .qa li { min-width: 0; }

@@ -9,7 +9,7 @@ import {
   StatusBadge, Tabs, TextArea, usePageTitle, useToast,
 } from '../../components/ui';
 import { DocumentPreview } from '../../components/DocumentPreview';
-import { decisionLabel, docKindLabel, fmtDateTime, fmtMoney, fmtPhone, fmtSize, reasonLabel } from '../../lib/format';
+import { decisionLabel, docTypeLabel, fmtDateTime, fmtMoney, fmtPhone, fmtSize, reasonLabel } from '../../lib/format';
 import { SendLeadsModal } from '../../components/SendLeadsModal';
 import { FeedbackCard, InterviewsCard } from './ClientPanels';
 import { ParticipationActions } from '../../components/ParticipationActions';
@@ -327,9 +327,9 @@ function DocumentsTab({ a }: { a: Application }) {
               {docs.data!.items.map((d) => (
                 <tr key={d.id}>
                   <td data-label="Arquivo">{d.name}</td>
-                  <td data-label="Tipo">{docKindLabel[d.kind]}</td>
+                  <td data-label="Tipo">{docTypeLabel(d)}</td>
                   <td data-label="Tamanho">{fmtSize(d.size)}</td>
-                  <td data-label="Enviado">{fmtDateTime(d.createdAt)}<span className="muted small" style={{ display: 'block' }}>{d.uploadedByName ?? ''}</span></td>
+                  <td data-label="Enviado">{fmtDateTime(d.createdAt)}<span className="muted small" style={{ display: 'block' }}>{d.uploadedByName ?? (d.admissionItem ? 'Pelo candidato' : '')}</span></td>
                   {isAlpha && <td data-label="Cliente vê?">{d.sharedWithClient ? <span className="badge badge-shared">Compartilhado</span> : <span className="badge badge-internal">Interno</span>}</td>}
                   <td className="actions">
                     <Button size="sm" onClick={() => setPreview(d)}>Visualizar</Button>{' '}

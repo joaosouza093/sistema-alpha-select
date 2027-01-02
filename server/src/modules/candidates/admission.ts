@@ -59,7 +59,7 @@ export const admissionSelect = `full_name as "fullName", to_char(birth_date, 'YY
   mobile_phone as "mobilePhone", mother_name as "motherName", father_name as "fatherName", consent_at as "consentAt",
   submitted_at as "submittedAt", updated_at as "updatedAt"`;
 
-type Q = { query: <R = unknown>(sql: string, params?: unknown[]) => Promise<{ rows: R[]; rowCount: number | null }> };
+export type Q = { query: <R = unknown>(sql: string, params?: unknown[]) => Promise<{ rows: R[]; rowCount: number | null }> };
 
 /**
  * Participação "a" que libera o formulário: aprovada pelo cliente, ou aprovada
@@ -93,7 +93,7 @@ export async function sendAdmissionInvite(deps: Deps, candidateId: string, opts:
   const link = candidatePortalLink(deps, token);
   let emailed = false;
   if (opts.send && deps.config.mailMode !== 'manual') {
-    const subject = 'Parabéns! Complete seus dados para a admissão — Alpha Select';
+    const subject = 'Parabéns! Envie seus dados e documentos para a admissão — Alpha Select';
     let error: string | null = null;
     try {
       await deps.mailer.send({
@@ -101,7 +101,7 @@ export async function sendAdmissionInvite(deps: Deps, candidateId: string, opts:
         subject,
         text:
           `Olá, ${cand.full_name.split(' ')[0]}.\n\nVocê foi aprovado(a) em nossa seleção. Para seguirmos, preencha seus dados ` +
-          `pessoais no link abaixo (vale por 7 dias):\n\n${link}\n\nSe o link expirar, peça um novo em ${deps.config.APP_URL.replace(/\/$/, '')}/meus-dados ` +
+          `pessoais e anexe os documentos da admissão no link abaixo (vale por 7 dias):\n\n${link}\n\nSe o link expirar, peça um novo em ${deps.config.APP_URL.replace(/\/$/, '')}/meus-dados ` +
           'ou fale com a Alpha Select.\n\nAlpha Select Consultoria de Recursos Humanos',
       });
       emailed = true;

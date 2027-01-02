@@ -6,7 +6,7 @@ import { newToken, sha256 } from '../../lib/crypto.js';
 import { withTx, type Db } from '../../lib/db.js';
 import { AppError, badRequest } from '../../lib/errors.js';
 import { parse } from '../../lib/validate.js';
-import { zEmail, zOptionalPhone, zOptionalText, zText } from '../../lib/normalize.js';
+import { zEmail, zOptionalPhone, zOptionalText, zText, zUuid } from '../../lib/normalize.js';
 import { receiveUpload } from '../../lib/upload.js';
 import { insertAudit } from '../auth/service.js';
 import { eraseCandidates } from '../candidates/erase.js';
@@ -15,6 +15,9 @@ import type { ScreeningQuestion } from '../jobs/routes.js';
 import { sendCandidateMessage } from '../messages/service.js';
 import { PROFILE_COLUMNS, PROFILE_KEYS, profileSelect, zProfile } from '../candidates/profile.js';
 import { ADMISSION_CONSENT, admissionSelect, approvedCandidate, zAdmission } from '../candidates/admission.js';
+import {
+  ADMISSION_DOC_EXTENSIONS, ADMISSION_FILES_PER_ITEM, ADMISSION_FILES_TOTAL, ADMISSION_ITEMS, approvedApplication,
+} from '../candidates/admission-docs.js';
 
 /**
  * Área do candidato: acesso aos próprios dados por link enviado ao e-mail
@@ -135,7 +138,8 @@ export function registerCandidatePortalRoutes(app: FastifyInstance, deps: Deps) 
       [ids],
     );
     const docs = await owner.query(
-      `select original_name as name, kind, size_bytes as size, created_at as "createdAt"
+      `select id, original_name as name, kind, size_bytes as size, created_at as "createdAt", admission_item as "admissionItem",
+              (uploaded_by is null and admission_item is not null) as "removable"
          from documents where candidate_id = any($1::uuid[]) order by created_at desc`,
       [ids],
     );
@@ -368,6 +372,76 @@ export function registerCandidatePortalRoutes(app: FastifyInstance, deps: Deps) 
       if (committed) await deps.storage.remove(committed).catch(() => undefined);
     }
     reply.code(201);
+    return { ok: true };
+  });
+
+  /**
+   * Documentos da admissão (candidato aprovado): um arquivo por envio, com o item
+   * da lista. Entram na participação aprovada já liberados ao cliente.
+   */
+  app.post('/api/public/my-data/admission-docs', pub, async (req, reply) => {
+    await deps.limiters.upload.consume(`cand-adm-doc:${req.ip}`);
+    const { item } = parse(z.object({ item: z.enum(ADMISSION_ITEMS) }), req.query);
+    const { ids } = await resolve(req);
+    const appr = await approvedApplication(owner, ids);
+    if (!appr) throw new AppError(403, 'forbidden', 'Os documentos da admissão ficam disponíveis depois da aprovação no processo seletivo.');
+    const count = await owner.query<{ item: number; total: number }>(
+      `select count(*) filter (where admission_item = $2)::int as item, count(*)::int as total
+         from documents where candidate_id = $1 and admission_item is not null`,
+      [appr.candidate_id, item],
+    );
+    if (count.rows[0]!.item >= ADMISSION_FILES_PER_ITEM) {
+      throw new AppError(422, 'invalid', `Limite de ${ADMISSION_FILES_PER_ITEM} arquivos para este documento. Remova algum antes de enviar outro.`);
+    }
+    if (count.rows[0]!.total >= ADMISSION_FILES_TOTAL) throw new AppError(422, 'invalid', 'Limite de arquivos da admissão atingido.');
+    if (!req.isMultipart()) throw badRequest('Anexe o arquivo.');
+    const part = await req.file({ limits: { fileSize: deps.config.maxUploadBytes, files: 1, fields: 0 } });
+    if (!part) throw new AppError(422, 'invalid', 'Anexe o arquivo.');
+    const tmp = deps.storage.tmpPath();
+    let committed: string | null = null;
+    try {
+      const file = await receiveUpload(deps, part, tmp, ADMISSION_DOC_EXTENSIONS);
+      await withTx(owner, async (db) => {
+        const key = deps.storage.newKey();
+        const d = await db.query<{ id: string }>(
+          `insert into documents (candidate_id, kind, storage_key, original_name, mime_type, size_bytes, sha256, admission_item)
+           values ($1, 'documento', $2, $3, $4, $5, $6, $7) returning id`,
+          [appr.candidate_id, key, file.originalName, file.mime, file.size, file.sha256, item],
+        );
+        await db.query(
+          `insert into application_documents (application_id, document_id, candidate_id, shared_with_client)
+           values ($1, $2, $3, true) on conflict (application_id, document_id) do nothing`,
+          [appr.id, d.rows[0]!.id, appr.candidate_id],
+        );
+        await deps.storage.commitTmp(tmp, key);
+        committed = key;
+        await insertAudit(db, null, 'candidate.admission_document', 'document', d.rows[0]!.id, req.ip, { item });
+      });
+      committed = null;
+    } finally {
+      await rm(tmp, { force: true }).catch(() => undefined);
+      if (committed) await deps.storage.remove(committed).catch(() => undefined);
+    }
+    reply.code(201);
+    return { ok: true };
+  });
+
+  /** O candidato remove um documento da admissão que ele mesmo enviou. */
+  app.delete('/api/public/my-data/admission-docs/:id', pub, async (req) => {
+    await deps.limiters.tokenIp.consume(`cand-adm-del:${req.ip}`);
+    const { id } = parse(z.object({ id: zUuid }), req.params);
+    const { ids } = await resolve(req);
+    const key = await withTx(owner, async (db) => {
+      const r = await db.query<{ storage_key: string }>(
+        `delete from documents where id = $1 and candidate_id = any($2::uuid[]) and admission_item is not null and uploaded_by is null
+         returning storage_key`,
+        [id, ids],
+      );
+      if (!r.rows[0]) throw new AppError(404, 'not_found', 'Documento não encontrado.');
+      await insertAudit(db, null, 'candidate.admission_document_removed', 'document', id, req.ip);
+      return r.rows[0].storage_key;
+    });
+    await deps.storage.remove(key).catch(() => undefined);
     return { ok: true };
   });
 

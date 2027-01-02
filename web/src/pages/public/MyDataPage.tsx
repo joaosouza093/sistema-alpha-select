@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { api, ApiError, candidateApi } from '../../api/client';
 import { Alert, Button, Checkbox, ConfirmDialog, Loading, TextField, fieldErrors, usePageTitle } from '../../components/ui';
-import { fmtDate, fmtDateTime, fmtPhone, fmtSize, parseMoneyToCents } from '../../lib/format';
+import { admissionItems, fmtDate, fmtDateTime, fmtPhone, fmtSize, parseMoneyToCents, type AdmissionItem } from '../../lib/format';
 import { readHashToken } from '../auth/AuthShell';
 import { PublicLayout } from './PublicLayout';
 import type { AdmissionData } from '../../api/types';
@@ -37,7 +38,7 @@ interface MyData {
   records: number;
   applications: { title: string; company: string | null; appliedAt: string; source: string; status: string }[];
   appliedJobs: string[];
-  documents: { name: string; size: number; createdAt: string }[];
+  documents: { id: string; name: string; size: number; createdAt: string; admissionItem: AdmissionItem | null; removable: boolean }[];
   messages: { subject: string; sentAt: string }[];
   deletionScheduledFor: string | null;
   admission: { available: boolean; data: AdmissionData | null; consentText: string };
@@ -179,6 +180,7 @@ function Portal({ token, job, onExit }: { token: string; job: string | null; onE
       )}
 
       {data.admission.available && <AdmissionCard data={data} capi={capi} onDone={done} />}
+      {data.admission.available && <AdmissionDocsCard data={data} capi={capi} reload={load} />}
       {job && <OpenJobsCard capi={capi} applied={data.appliedJobs} highlight={job} onDone={done} />}
       <ConsentCard data={data} capi={capi} onDone={done} />
       <ProfileForm data={data} capi={capi} onDone={done} />
@@ -293,6 +295,107 @@ function ProfileForm({ data, capi, onDone }: CardProps) {
   );
 }
 
+/** Documentos da admissão: o candidato aprovado anexa cada item da lista (PDF ou foto). */
+function AdmissionDocsCard({ data, capi, reload }: { data: MyData; capi: Capi; reload: () => Promise<void> }) {
+  const opts = useQuery({ queryKey: ['auth-options'], queryFn: () => api.get<{ maxUploadMb?: number }>('/api/auth/options'), staleTime: Infinity });
+  const maxMb = opts.data?.maxUploadMb ?? 4;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<{ item: string; message: string } | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  const byItem = new Map<string, MyData['documents']>();
+  for (const d of data.documents) if (d.admissionItem) byItem.set(d.admissionItem, [...(byItem.get(d.admissionItem) ?? []), d]);
+  const required = admissionItems.filter((i) => !('optional' in i));
+  const done = required.filter((i) => byItem.has(i.key)).length;
+
+  const upload = async (item: string, files: FileList | null) => {
+    if (!files?.length) return;
+    setError(null);
+    setSent(null);
+    for (const f of Array.from(files)) {
+      if (f.size > maxMb * 1024 * 1024) {
+        setError({ item, message: `O arquivo "${f.name}" tem ${fmtSize(f.size)} e o limite é ${maxMb} MB. Tire uma foto com qualidade menor ou comprima o PDF e envie de novo.` });
+        return;
+      }
+    }
+    setBusy(item);
+    try {
+      for (const f of Array.from(files)) {
+        const fd = new FormData();
+        fd.append('arquivo', f);
+        await capi.post(`/api/public/my-data/admission-docs?item=${item}`, fd);
+      }
+      setSent(item);
+    } catch (e) {
+      setError({ item, message: e instanceof Error ? e.message : 'Não foi possível enviar o arquivo.' });
+    } finally {
+      setBusy(null);
+      await reload();
+    }
+  };
+  const remove = async (item: string, id: string) => {
+    setError(null);
+    setSent(null);
+    setBusy(item);
+    try {
+      await capi.delete(`/api/public/my-data/admission-docs/${id}`);
+    } catch (e) {
+      setError({ item, message: e instanceof Error ? e.message : 'Não foi possível remover o arquivo.' });
+    } finally {
+      setBusy(null);
+      await reload();
+    }
+  };
+
+  return (
+    <section className="card">
+      <div className="card-header"><h2>Documentos para a admissão</h2></div>
+      <div className="card-body stack">
+        <p style={{ margin: 0 }}>
+          Anexe os documentos abaixo em <strong>PDF ou foto</strong> (até {maxMb} MB cada). Pode enviar mais de um arquivo por item, por exemplo frente e verso.
+          Você pode voltar depois para completar.
+        </p>
+        <p style={{ margin: 0 }}><strong>{done} de {required.length}</strong> documentos obrigatórios enviados.</p>
+        <ul className="admission-docs">
+          {admissionItems.map((i) => {
+            const files = byItem.get(i.key) ?? [];
+            const inputId = `adm-${i.key}`;
+            return (
+              <li key={i.key}>
+                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div>
+                    <strong>{i.label}</strong>{' '}
+                    {files.length ? <span className="badge badge-success">Enviado</span> : 'optional' in i ? <span className="badge">Se tiver</span> : <span className="badge badge-warning">Falta</span>}
+                    {'hint' in i && <div className="muted small">{i.hint}</div>}
+                  </div>
+                  <Button size="sm" variant={files.length ? 'default' : 'primary'} loading={busy === i.key} disabled={!!busy && busy !== i.key}
+                    aria-label={`Anexar ${i.label}`} onClick={() => document.getElementById(inputId)?.click()}>
+                    {files.length ? 'Anexar mais' : 'Anexar'}
+                  </Button>
+                  <input id={inputId} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple hidden disabled={!!busy}
+                    onChange={(e) => { void upload(i.key, e.target.files); e.target.value = ''; }} />
+                </div>
+                {files.length > 0 && (
+                  <ul className="admission-files">
+                    {files.map((f) => (
+                      <li key={f.id}>
+                        <span>{f.name} <span className="muted small">— {fmtSize(f.size)}</span></span>
+                        {f.removable && <button type="button" className="link-button" disabled={!!busy} onClick={() => void remove(i.key, f.id)}>Remover</button>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {error?.item === i.key && <Alert>{error.message}</Alert>}
+                {sent === i.key && !error && <span className="muted small" role="status">Arquivo enviado.</span>}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="muted small" style={{ margin: 0 }}>Os documentos são usados somente para a sua admissão e ficam disponíveis à Alpha Select e à empresa contratante.</p>
+      </div>
+    </section>
+  );
+}
+
 function ResumeCard({ data, token, onDone }: { data: MyData; token: string; onDone: (m: string) => Promise<void> }) {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -323,9 +426,9 @@ function ResumeCard({ data, token, onDone }: { data: MyData; token: string; onDo
       <div className="card-header"><h2>Currículo</h2></div>
       <form className="card-body stack" onSubmit={send} noValidate>
         {error && <Alert>{error}</Alert>}
-        {data.documents.length > 0 && (
+        {data.documents.some((d) => !d.admissionItem) && (
           <ul style={{ margin: 0, paddingLeft: 18 }}>
-            {data.documents.map((d, i) => <li key={i}>{d.name} <span className="muted small">— {fmtSize(d.size)}, {fmtDate(d.createdAt)}</span></li>)}
+            {data.documents.filter((d) => !d.admissionItem).map((d, i) => <li key={i}>{d.name} <span className="muted small">— {fmtSize(d.size)}, {fmtDate(d.createdAt)}</span></li>)}
           </ul>
         )}
         <div className="field">

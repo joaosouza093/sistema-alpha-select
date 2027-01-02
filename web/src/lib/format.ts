@@ -145,3 +145,29 @@ export const maritalLabel = {
   solteiro: 'Solteiro(a)', casado: 'Casado(a)', uniao_estavel: 'União estável', divorciado: 'Divorciado(a)', separado: 'Separado(a)', viuvo: 'Viúvo(a)',
 } as const;
 export const fmtCpf = (v: string | null | undefined) => (v && /^\d{11}$/.test(v) ? `${v.slice(0, 3)}.${v.slice(3, 6)}.${v.slice(6, 9)}-${v.slice(9)}` : v || '—');
+
+/** Documentos da admissão (lista enviada pela Alpha Select). `optional`: só se a pessoa tiver. */
+export const admissionItems = [
+  { key: 'cpf', label: 'CPF' },
+  { key: 'rg', label: 'RG', hint: 'Frente e verso' },
+  { key: 'ctps', label: 'Carteira de trabalho', hint: 'Páginas da foto e da qualificação civil (frente e verso). Se tiver só a carteira digital, pode pular.', optional: true },
+  { key: 'titulo_eleitor', label: 'Título de eleitor' },
+  { key: 'reservista', label: 'Certificado de reservista', hint: 'Homens', optional: true },
+  { key: 'cnh', label: 'CNH (atualizada)', optional: true },
+  { key: 'pis', label: 'PIS / Cartão Cidadão' },
+  { key: 'foto', label: 'Foto 3x4 recente' },
+  { key: 'aso', label: 'Atestado de saúde ocupacional (ASO)', hint: 'Exame admissional' },
+  { key: 'comprovante_residencia', label: 'Comprovante de residência' },
+  { key: 'certidao_civil', label: 'Certidão de nascimento ou casamento' },
+  { key: 'certidao_filhos', label: 'Certidão de nascimento dos filhos menores de 21 anos', hint: 'Se tiver filhos', optional: true },
+  { key: 'escolaridade', label: 'Diploma ou comprovante de escolaridade', hint: 'Frente e verso' },
+  { key: 'dados_bancarios', label: 'Dados bancários', hint: 'Foto do cartão ou print com banco, agência e conta' },
+] as const satisfies readonly { key: string; label: string; hint?: string; optional?: boolean }[];
+
+export type AdmissionItem = (typeof admissionItems)[number]['key'];
+export const admissionItemLabel = Object.fromEntries(admissionItems.map((i) => [i.key, i.label])) as Record<AdmissionItem, string>;
+
+/** Tipo exibido na lista de arquivos: item da admissão ou tipo do documento. */
+export function docTypeLabel(d: { kind: keyof typeof docKindLabel; admissionItem?: AdmissionItem | null }) {
+  return d.admissionItem ? `Admissão · ${admissionItemLabel[d.admissionItem]}` : docKindLabel[d.kind];
+}

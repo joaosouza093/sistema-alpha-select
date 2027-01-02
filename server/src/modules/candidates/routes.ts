@@ -202,7 +202,7 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
         [id],
       );
       const docs = await db.query(
-        `select d.id, d.kind, d.original_name as "name", d.mime_type as "mimeType", d.size_bytes as "size",
+        `select d.id, d.kind, d.admission_item as "admissionItem", d.original_name as "name", d.mime_type as "mimeType", d.size_bytes as "size",
                 d.created_at as "createdAt", u.full_name as "uploadedByName", d.uploaded_by as "uploadedBy"
            from documents d left join users u on u.id = d.uploaded_by
           where d.candidate_id = $1 order by d.created_at desc`,
@@ -306,7 +306,7 @@ export function registerCandidateRoutes(app: FastifyInstance, deps: Deps) {
         [id],
       );
       const docs = await db.query(
-        `select d.original_name as "nome", d.kind as "tipo", d.mime_type as "formato", d.size_bytes as "tamanhoBytes",
+        `select d.original_name as "nome", d.kind as "tipo", d.admission_item as "itemAdmissao", d.mime_type as "formato", d.size_bytes as "tamanhoBytes",
                 d.sha256, d.created_at as "enviadoEm"
            from documents d where d.candidate_id = $1 order by d.created_at`,
         [id],

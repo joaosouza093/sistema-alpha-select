@@ -11,7 +11,7 @@ import {
 import { DocumentPreview } from '../../components/DocumentPreview';
 import { ParticipationActions, ReleaseCheckbox } from '../../components/ParticipationActions';
 import { SendLeadsModal } from '../../components/SendLeadsModal';
-import { fmtCpf, maritalLabel, sexLabel, docKindLabel, educationLabel, educationStatusLabel, fmtCep, fmtDateTime, fmtDay, fmtMoney, fmtPhone, fmtSize, templateLabel } from '../../lib/format';
+import { admissionItems, docTypeLabel, fmtCpf, maritalLabel, sexLabel, docKindLabel, educationLabel, educationStatusLabel, fmtCep, fmtDateTime, fmtDay, fmtMoney, fmtPhone, fmtSize, templateLabel } from '../../lib/format';
 
 type Tab = 'dados' | 'participacoes' | 'documentos';
 
@@ -117,7 +117,7 @@ function DataTab({ c }: { c: Candidate }) {
           </dl>
         </div>
       </section>
-      <AdmissionPanel candidateId={c.id} />
+      <AdmissionPanel candidateId={c.id} documents={c.documents} />
       <MessagesCard candidateId={c.id} />
       <section className="card">
         <div className="card-header"><h2>Ciclo de vida do cadastro</h2></div>
@@ -244,7 +244,7 @@ function DocumentsTab({ c, initialApp }: { c: Candidate; initialApp: string | nu
   const qc = useQueryClient();
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [kind, setKind] = useState<keyof typeof docKindLabel>('curriculo');
+  const [kind, setKind] = useState<string>('curriculo');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [preview, setPreview] = useState<DocumentRow | null>(null);
@@ -268,7 +268,11 @@ function DocumentsTab({ c, initialApp }: { c: Candidate; initialApp: string | nu
     setUploading(true);
     setUploadError(null);
     const fd = new FormData();
-    fd.append('kind', kind); // campo antes do arquivo (lido pelo servidor em streaming)
+    // Campos antes do arquivo (lidos pelo servidor em streaming).
+    if (kind.startsWith('adm:')) {
+      fd.append('kind', 'documento');
+      fd.append('admissionItem', kind.slice(4));
+    } else fd.append('kind', kind);
     fd.append('file', f);
     try {
       await api.post(`/api/candidates/${c.id}/documents`, fd);
@@ -314,6 +318,9 @@ function DocumentsTab({ c, initialApp }: { c: Candidate; initialApp: string | nu
           <div className="grid grid-3">
             <SelectField label="Tipo" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
               {Object.entries(docKindLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              <optgroup label="Documentos da admissão">
+                {admissionItems.map((i) => <option key={i.key} value={`adm:${i.key}`}>{i.label}</option>)}
+              </optgroup>
             </SelectField>
             <div className="field" style={{ gridColumn: 'span 2' }}>
               <label htmlFor="file-input">Arquivo</label>
@@ -348,9 +355,9 @@ function DocumentsTab({ c, initialApp }: { c: Candidate; initialApp: string | nu
                   return (
                     <tr key={d.id}>
                       <td data-label="Arquivo">{d.name}</td>
-                      <td data-label="Tipo">{docKindLabel[d.kind]}</td>
+                      <td data-label="Tipo">{docTypeLabel(d)}</td>
                       <td data-label="Tamanho">{fmtSize(d.size)}</td>
-                      <td data-label="Enviado">{fmtDateTime(d.createdAt)}<span className="muted small" style={{ display: 'block' }}>{d.uploadedByName}</span></td>
+                      <td data-label="Enviado">{fmtDateTime(d.createdAt)}<span className="muted small" style={{ display: 'block' }}>{d.uploadedByName ?? (d.admissionItem ? 'Pelo candidato' : '')}</span></td>
                       {appId && (
                         <td data-label="Nesta participação">
                           {state === 'shared' ? <span className="badge badge-shared">Compartilhado com o cliente</span> : state === 'linked' ? <span className="badge badge-internal">Vinculado (interno)</span> : <span className="badge">Não vinculado</span>}
@@ -414,8 +421,8 @@ function MessagesCard({ candidateId }: { candidateId: string }) {
   );
 }
 
-/** Dados pessoais para admissão (só a equipe Alpha vê; o cliente nunca). */
-function AdmissionPanel({ candidateId }: { candidateId: string }) {
+/** Admissão: dados pessoais (só a equipe Alpha vê) e documentos anexados pelo candidato (liberados ao cliente). */
+function AdmissionPanel({ candidateId, documents }: { candidateId: string; documents: DocumentRow[] }) {
   const toast = useToast();
   const q = useQuery({
     queryKey: ['admission', candidateId],
@@ -443,22 +450,48 @@ function AdmissionPanel({ candidateId }: { candidateId: string }) {
     }
   };
   const row = (label: string, value: ReactNode) => <><dt>{label}</dt><dd>{value || '—'}</dd></>;
+  const linkBlock = hasEmail ? (
+    <>
+      <div className="row">
+        <Button size="sm" loading={busy} onClick={makeLink}>Gerar link de admissão</Button>
+        <span className="muted small">Pelo link o candidato preenche os dados e anexa os documentos. É enviado por e-mail (se configurado) e copiado para você mandar pelo WhatsApp.</span>
+      </div>
+      {link && <TextField label="Link de admissão (vale por 7 dias)" value={link} readOnly onFocus={(e) => e.currentTarget.select()} />}
+    </>
+  ) : <p className="muted small" style={{ margin: 0 }}>Cadastre o e-mail do candidato para gerar o link de admissão.</p>;
+  const byItem = new Map<string, number>();
+  for (const doc of documents) if (doc.admissionItem) byItem.set(doc.admissionItem, (byItem.get(doc.admissionItem) ?? 0) + 1);
+  const required = admissionItems.filter((i) => !('optional' in i));
+  const requiredDone = required.filter((i) => byItem.has(i.key)).length;
+  const docsBlock = (
+    <div className="stack" style={{ gap: 6 }}>
+      <h3 style={{ margin: 0, fontSize: '1rem' }}>Documentos da admissão · {requiredDone} de {required.length} obrigatórios</h3>
+      <ul className="admission-checklist">
+        {admissionItems.map((i) => {
+          const n = byItem.get(i.key) ?? 0;
+          return (
+            <li key={i.key}>
+              {n ? <span className="badge badge-success">Enviado{n > 1 ? ` (${n})` : ''}</span>
+                : 'optional' in i ? <span className="badge">Se tiver</span> : <span className="badge badge-warning">Falta</span>}
+              {' '}{i.label}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted small" style={{ margin: 0 }}>Os arquivos aparecem na aba Documentos e já ficam liberados ao cliente na participação aprovada.</p>
+    </div>
+  );
   return (
     <section className="card">
-      <div className="card-header"><h2>Dados pessoais para admissão</h2></div>
+      <div className="card-header"><h2>Admissão</h2></div>
       <div className="card-body stack">
         {!approved ? (
           <p className="muted" style={{ margin: 0 }}>O formulário é liberado ao candidato quando ele é aprovado na triagem da Alpha Select (ou aprovado pelo cliente).</p>
         ) : !d ? (
           <>
-            <p style={{ margin: 0 }}>Candidato aprovado. Aguardando o preenchimento dos dados pessoais (o e-mail com o link sai na aprovação).</p>
-            {hasEmail ? (
-              <div className="row">
-                <Button size="sm" loading={busy} onClick={makeLink}>Gerar link do formulário</Button>
-                <span className="muted small">O link é enviado por e-mail (se configurado) e copiado para você mandar pelo WhatsApp.</span>
-              </div>
-            ) : <p className="muted small" style={{ margin: 0 }}>Cadastre o e-mail do candidato para gerar o link.</p>}
-            {link && <TextField label="Link do formulário (vale por 7 dias)" value={link} readOnly onFocus={(e) => e.currentTarget.select()} />}
+            <p style={{ margin: 0 }}>Candidato aprovado. Aguardando o preenchimento dos dados pessoais.</p>
+            {linkBlock}
+            {docsBlock}
           </>
         ) : (
           <>
@@ -477,7 +510,9 @@ function AdmissionPanel({ candidateId }: { candidateId: string }) {
               {row('Nome do pai', d.fatherName)}
               {row('Termo LGPD', `Aceito em ${fmtDateTime(d.consentAt)}`)}
             </dl>
-            <p className="muted small" style={{ margin: 0 }}>Enviado pelo candidato em {fmtDateTime(d.submittedAt)}{d.updatedAt !== d.submittedAt ? `, atualizado em ${fmtDateTime(d.updatedAt)}` : ''}. Visível somente à equipe da Alpha Select.</p>
+            <p className="muted small" style={{ margin: 0 }}>Dados pessoais enviados pelo candidato em {fmtDateTime(d.submittedAt)}{d.updatedAt !== d.submittedAt ? `, atualizados em ${fmtDateTime(d.updatedAt)}` : ''}. Visíveis somente à equipe da Alpha Select.</p>
+            {docsBlock}
+            {linkBlock}
           </>
         )}
       </div>

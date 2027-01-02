@@ -306,14 +306,29 @@ test.describe('telas novas', () => {
     await form.getByLabel(/declaro que as informações fornecidas são verdadeiras/).check();
     await form.getByRole('button', { name: 'Enviar dados' }).click();
     await expect(visitor.getByText('Dados para admissão enviados. Obrigado!')).toBeVisible();
+    // Documentos da admissão: anexa o RG (frente e verso) e remove um.
+    const docs = visitor.locator('section', { has: visitor.getByRole('heading', { name: 'Documentos para a admissão' }) });
+    await expect(docs.getByText('0 de 10')).toBeVisible();
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+    await docs.locator('#adm-rg').setInputFiles([
+      { name: 'rg-frente.pdf', mimeType: 'application/pdf', buffer: pdf },
+      { name: 'rg-verso.pdf', mimeType: 'application/pdf', buffer: pdf },
+    ]);
+    await expect(docs.getByText('rg-verso.pdf')).toBeVisible();
+    await expect(docs.getByText('1 de 10')).toBeVisible();
+    await expect(docs.getByRole('button', { name: 'Anexar RG' })).toHaveText('Anexar mais');
+    await docs.locator('.admission-files li', { hasText: 'rg-verso.pdf' }).getByRole('button', { name: 'Remover' }).click();
+    await expect(docs.getByText('rg-verso.pdf')).toHaveCount(0);
     await visitor.close();
 
     await page.goto(`/candidatos/${cand.id}`);
     await expect(page.getByText('529.982.247-25')).toBeVisible();
+    await expect(page.getByText('Documentos da admissão · 1 de 10 obrigatórios')).toBeVisible();
     await expect(page.getByText('Joana Teste')).toBeVisible();
     await page.getByRole('tab', { name: /Documentos/ }).click();
     await expect(page.getByLabel('Tipo').locator('option', { hasText: 'Antecedentes criminais' })).toHaveCount(1);
     await expect(page.getByLabel('Tipo').locator('option', { hasText: 'Processos' })).toHaveCount(1);
+    await expect(page.getByRole('cell', { name: 'Admissão · RG' })).toBeVisible();
   });
   test('envio ao cliente: a Alpha escolhe os documentos do cadastro que vão junto', async ({ page }) => {
     const c = creds();

@@ -128,11 +128,11 @@ describe('triagem e envio de leads', () => {
     const other = await upload(await createCandidate(admin), 'curriculo');
 
     expect((await evaluate(admin, app, { triageStatus: 'aprovado_interno' })).statusCode).toBe(200);
-    expect(ctx.mailer.outbox.filter((m) => m.to === email && m.subject.includes('Complete seus dados'))).toHaveLength(1);
+    expect(ctx.mailer.outbox.filter((m) => m.to === email && m.subject.includes('dados e documentos'))).toHaveLength(1);
     expect(json(await admin.get(`/api/candidates/${cand}/admission`)).approved).toBe(true);
     // Salvar de novo a mesma triagem não reenvia.
     expect((await evaluate(admin, app, { triageStatus: 'aprovado_interno', notes: 'ok' })).statusCode).toBe(200);
-    expect(ctx.mailer.outbox.filter((m) => m.to === email && m.subject.includes('Complete seus dados'))).toHaveLength(1);
+    expect(ctx.mailer.outbox.filter((m) => m.to === email && m.subject.includes('dados e documentos'))).toHaveLength(1);
 
     const docs = json(await admin.get(`/api/applications/${app}/candidate-documents`)).items;
     expect(docs).toHaveLength(2);

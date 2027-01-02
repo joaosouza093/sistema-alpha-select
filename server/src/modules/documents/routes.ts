@@ -7,6 +7,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { parse } from '../../lib/validate.js';
 import { zUuid } from '../../lib/normalize.js';
 import { INLINE_MIMES, contentDisposition, receiveUpload } from '../../lib/upload.js';
+import { ADMISSION_ITEMS } from '../candidates/admission-docs.js';
 
 export function registerDocumentRoutes(app: FastifyInstance, deps: Deps) {
   const { storage, config } = deps;
@@ -29,6 +30,8 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: Deps) {
 
     const kindField = part.fields.kind as { value?: unknown } | undefined;
     const kind = parse(z.enum(['curriculo', 'documento', 'antecedentes_criminais', 'processos', 'outro']).default('curriculo'), kindField?.value ?? undefined);
+    const itemField = part.fields.admissionItem as { value?: unknown } | undefined;
+    const { admissionItem = null } = parse(z.object({ admissionItem: z.enum(ADMISSION_ITEMS).optional() }), { admissionItem: itemField?.value || undefined });
     const tmp = storage.tmpPath();
     let committedKey: string | null = null;
 
@@ -39,9 +42,9 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: Deps) {
       const storedMime = file.mime;
       const docId = await asUser(deps, req, async (db) => {
         const { rows } = await db.query<{ id: string }>(
-          `insert into documents (candidate_id, kind, storage_key, original_name, mime_type, size_bytes, sha256, uploaded_by)
-           values ($1, $2, $3, $4, $5, $6, $7, app.uid()) returning id`,
-          [candidateId, kind, storageKey, originalName, storedMime, size, file.sha256],
+          `insert into documents (candidate_id, kind, storage_key, original_name, mime_type, size_bytes, sha256, uploaded_by, admission_item)
+           values ($1, $2, $3, $4, $5, $6, $7, app.uid(), $8) returning id`,
+          [candidateId, admissionItem ? 'documento' : kind, storageKey, originalName, storedMime, size, file.sha256, admissionItem],
         );
         // Novo anexo vai junto para as empresas que já recebem o candidato (participações enviadas e ativas).
         await db.query(
@@ -58,6 +61,7 @@ export function registerDocumentRoutes(app: FastifyInstance, deps: Deps) {
           candidateId,
           size,
           mime: storedMime,
+          ...(admissionItem ? { admissionItem } : {}),
         });
         return rows[0]!.id;
       });

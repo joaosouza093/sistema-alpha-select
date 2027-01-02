@@ -76,6 +76,7 @@ export function candidateApi(token: string) {
     post: <T>(url: string, body: unknown = {}) => request<T>('POST', url, body, h),
     patch: <T>(url: string, body: unknown = {}) => request<T>('PATCH', url, body, h),
     put: <T>(url: string, body: unknown = {}) => request<T>('PUT', url, body, h),
+    delete: <T>(url: string) => request<T>('DELETE', url, undefined, h),
     /** Baixa um arquivo (resposta não-JSON). */
     download: async (url: string, filename: string) => {
       const res = await fetch(url, { headers: h, cache: 'no-store' });
